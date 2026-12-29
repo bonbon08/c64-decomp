@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+out/
+# Datentraeger, ROMs und daraus Erzeugtes sind urheberrechtlich geschuetzt
+*.d64
+*.g64
+*.t64
+*.prg
+*.crt
+*.rp9
+*.rom
+*.bin
+*.state

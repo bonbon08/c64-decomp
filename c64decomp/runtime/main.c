@@ -1,0 +1,145 @@
+#define _GNU_SOURCE
+/* Startprogramm: mit Fenster oder ohne zum Messen und Pruefen */
+#include <errno.h>
+#include <stdlib.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include "bus.h"
+#include "recomp.h"
+int window_main(const char *title);
+int video_scale(u32 **out, int *w, int *h);
+extern int hd, smooth, crt, auto_warp;
+extern const char *auto_name;
+extern u32 *interp_count;
+
+FILE *res_open(const char *path, const char *mode) {
+    if (strncmp(path, "@/", 2)) return fopen(path, mode);
+    for (const Embedded *e = embedded; e->name; e++) if (!strcmp(e->name, path)) return fmemopen((void *)e->data, e->end - e->data, "rb");
+    return 0;
+}
+const char *data_dir(void) {
+    static char dir[1000];
+    if (dir[0]) return dir;
+    const char *x = getenv("XDG_DATA_HOME"), *h = getenv("HOME");
+    if (x && *x) snprintf(dir, sizeof dir, "%s", x);
+    else if (h) snprintf(dir, sizeof dir, "%s/.local/share", h);
+    else return 0;
+    strncat(dir, "/c64decomp", sizeof dir - strlen(dir) - 1);
+    for (char *p = dir + 1; *p; p++) if (*p == '/') { *p = 0; mkdir(dir, 0755); *p = '/'; }
+    if (mkdir(dir, 0755) && errno != EEXIST) { dir[0] = 0; return 0; }
+    return dir;
+}
+static void shot(const char *dir, u32 n) {
+    char name[1200];
+    snprintf(name, sizeof name, "%s/%06u.ppm", dir, n);
+    FILE *f = fopen(name, "wb");
+    if (!f) { perror(name); return; }
+    u32 *p; int w, h;
+    video_scale(&p, &w, &h);
+    fprintf(f, "P6\n%d %d\n255\n", w, h);
+    for (int i = 0; i < w * h; i++) { u8 c[3] = {p[i] >> 16, p[i] >> 8, p[i]}; fwrite(c, 1, 3, f); }
+    fclose(f);
+}
+static void wav_head(FILE *f, u32 bytes) {
+    u32 h[11] = {0x46464952, 36 + bytes, 0x45564157, 0x20746D66, 16, 1 | 1 << 16, RATE, RATE * 2, 2 | 16 << 16, 0x61746164, bytes};
+    rewind(f); fwrite(h, 44, 1, f);
+}
+static int has_ending(const char *p, const char *e) { size_t a = strlen(p), b = strlen(e); return a > b && !strcasecmp(p + a - b, e); }
+
+int main(int argc, char **given) {
+    int n = 0;
+    while (embedded_args[n]) n++;
+    char **argv = calloc(argc + n + 1, sizeof *argv);
+    argv[0] = given[0];
+    for (int i = 0; i < n; i++) argv[1 + i] = (char *)embedded_args[i];     /* eigene Angaben ueberstimmen eingebaute */
+    for (int i = 1; i < argc; i++) argv[n + i] = given[i];
+    argc += n;
+    u32 frames = 0, every = 0, hash_every = 0;
+    const char *roms = 0, *shots = 0, *learn = 0, *wav = 0, *dump = 0, *from = 0, *to = 0, *media[17];
+    int n_media = 0, no_drive = 0;
+    for (int i = 1; i < argc; i++) {
+#define ARG(x) (!strcmp(argv[i], x) && i + 1 < argc)
+        if (ARG("--frames")) frames = atoi(argv[++i]);
+        else if (ARG("--roms")) roms = argv[++i];
+        else if (ARG("--shots")) shots = argv[++i];
+        else if (ARG("--every")) every = atoi(argv[++i]);
+        else if (ARG("--hash")) hash_every = atoi(argv[++i]);
+        else if (ARG("--input")) { if (!script_load(argv[++i])) { perror(argv[i]); return 1; } }
+        else if (ARG("--learn")) learn = argv[++i];
+        else if (ARG("--wav")) wav = argv[++i];
+        else if (ARG("--dump")) dump = argv[++i];
+        else if (ARG("--load-state")) from = argv[++i];
+        else if (ARG("--save-state")) to = argv[++i];
+        else if (ARG("--name")) auto_name = argv[++i];
+        else if (ARG("--hd")) hd = atoi(argv[++i]);
+        else if (ARG("--sid")) sid_8580 = !strcmp(argv[++i], "8580");
+        else if (ARG("--palette")) { int p = atoi(argv[++i]); if (p >= 1 && p <= n_palettes) palette = palettes[p - 1]; }
+        else if (!strcmp(argv[i], "--smooth")) smooth = 1;
+        else if (!strcmp(argv[i], "--crt")) crt = 1;
+        else if (!strcmp(argv[i], "--interp")) use_translated = 0;
+        else if (!strcmp(argv[i], "--no-warp")) auto_warp = 0;
+        else if (!strcmp(argv[i], "--slow-load")) fast_load = 0;
+        else if (!strcmp(argv[i], "--stats")) interp_count = calloc(SPACE, 4);
+        else if (!strcmp(argv[i], "--no-drive")) no_drive = 1;
+        else if (argv[i][0] == '-') { fprintf(stderr, "Unbekannte oder unvollstaendige Option %s\n", argv[i]); return 2; }
+        else if (n_media < 17) media[n_media++] = argv[i];
+    }
+    if (hd < 1 || hd > 8) hd = 1;
+    if (roms ? !roms_load(roms) : !(roms_load("@/roms") || roms_load("/usr/share/vice") || roms_load("/usr/lib/vice") || roms_load("/usr/local/share/vice"))) {
+        fprintf(stderr, "C64-ROMs nicht gefunden: VICE installieren oder --roms ORDNER angeben (basic.rom, kernal.rom, char.rom, drive.rom)\n");
+        return 1;
+    }
+    if (no_drive) m.drv.attached = 0;
+    recomp_init();
+    machine_reset();
+    for (int i = 0; i < n_media; i++) {
+        int tapefile = has_ending(media[i], ".t64") || has_ending(media[i], ".prg");
+        if (!(tapefile ? tape_add(media[i]) : disk_add(media[i]))) { fprintf(stderr, "%s: nicht lesbar oder unbekanntes Format\n", media[i]); return 1; }
+    }
+    if (disk_count()) {
+        disk_insert(0);
+        if (!m.drv.attached && !no_drive) fprintf(stderr, "Laufwerks-ROM fehlt (drive.rom): Disketten laufen nicht\n");
+    }
+    m.autostart = n_media > 0;
+    if (learn) trace_start();
+    if (from && !state_load(from)) { fprintf(stderr, "Speicherstand %s passt nicht\n", from); return 1; }
+    audio_on = !frames || wav;
+    if (!frames) {
+        int r = window_main(n_media ? disk_count() ? disk_name(0) : media[0] : "C64");
+        if (learn && !trace_save(learn)) { perror(learn); return 1; }
+        disk_flush();
+        return r;
+    }
+    FILE *w = 0;
+    u32 bytes = 0;
+    if (wav) { if (!(w = fopen(wav, "wb"))) { perror(wav); return 1; } wav_head(w, 0); }
+    u32 start = m.frame;
+    while (m.frame - start < frames) {
+        script_step(m.frame);
+        run_frame();
+        static i16 buf[4096];
+        int got;
+        while ((got = audio_take(buf, 4096))) if (w) { fwrite(buf, 2, got, w); bytes += got * 2; }
+        if (shots && every && (m.frame - start) % every == 0) shot(shots, m.frame);
+        if (hash_every && m.frame % hash_every == 0) {
+            u64 h = fnv(framebuffer, sizeof framebuffer, fnv(m.ram, 65536, FNV));
+            h = fnv(&m.clk, 8, fnv(&m.cpu, sizeof m.cpu, h));
+            h = fnv(m.sid.r, 32, fnv(m.drv.ram, 2048, h));
+            printf("%u %016llx\n", m.frame, (unsigned long long)h);
+        }
+    }
+    for (int k = 0; interp_count && k < 25; k++) {
+        u32 best = 0;
+        for (u32 a = 0; a < SPACE; a++) if (interp_count[a] > interp_count[best]) best = a;
+        if (interp_count[best]) printf("%05x %u\n", best, interp_count[best]);
+        interp_count[best] = 0;
+    }
+    if (w) { wav_head(w, bytes); fclose(w); }
+    if (dump) { FILE *f = fopen(dump, "wb"); if (!f || fwrite(m.ram, 65536, 1, f) != 1) { perror(dump); return 1; } fclose(f); }
+    if (learn && !trace_save(learn)) { perror(learn); return 1; }
+    if (to && !state_save(to)) { perror(to); return 1; }
+    disk_flush();
+    if (n_interp + n_native) printf("%u Bilder, PC %04x%s, Interpreter %llu Befehle, uebersetzt %llu Aufrufe, Spur %d\n", m.frame, m.cpu.pc, m.cpu.jammed ? " (JAM)" : "",
+           (unsigned long long)n_interp, (unsigned long long)n_native, m.drv.half / 2 + 1);
+    return 0;
+}

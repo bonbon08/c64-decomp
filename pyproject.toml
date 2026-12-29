@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "c64decomp"
+version = "0.1.0"
+description = "C64-Disketten zerlegen und Spiele vom 6510 nach C uebersetzen"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "bonbon08" }]
+keywords = ["c64", "6502", "decompiler", "d64"]
+requires-python = ">=3.11"
+dependencies = ["pillow>=10"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+c64decomp = "c64decomp.cli:main"
+
+[tool.setuptools]
+packages = ["c64decomp"]
+
+[tool.setuptools.package-data]
+c64decomp = ["runtime/*.c", "runtime/*.h"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
