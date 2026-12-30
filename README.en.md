@@ -30,7 +30,7 @@ python3 -m venv .venv
 
 ```sh
 c64decomp port game.d64 -o out/port --play              # play; the tool learns, then translates
-out/port/game game.d64 --hd 4 --aa 8                    # start the translated game, F12 = settings
+out/port/game --hd 4 --aa 8                             # start the translated game, F12 = settings
 c64decomp bundle game.d64 --learned out/port -o game    # pack everything into one file
 ```
 
@@ -38,7 +38,7 @@ Code that was never reached while playing is run by the interpreter. Further run
 
 ## Documentation
 
-English: [Graphical interface](docs/GUI.en.md) · [Refreshing the picture](docs/REMASTER.en.md)
+English: [Graphical interface](docs/GUI.en.md) · [Refreshing the picture](docs/REMASTER.en.md) · [Mods and saves](docs/MODS.en.md)
 
 German: [Translating games](docs/GAMES.md) · [Taking disks apart](docs/ANALYSIS.md) · [Music and sounds](docs/SOUND.md) · [Tested, and limits](docs/COMPATIBILITY.md) · [Contributing](CONTRIBUTING.md)
 

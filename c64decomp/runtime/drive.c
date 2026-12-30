@@ -5,7 +5,7 @@
 #include "mos_cycles.h"
 #define D m.drv
 enum { TRACKS = 84, TRACK_MAX = 7928 };
-typedef struct { char name[256], save[1200]; u8 *image, *orig; size_t size; int is_g64, sectors; u64 id; } Disk;
+typedef struct { char name[256], save[1200]; u8 *image, *orig, *plain; size_t size; int is_g64, sectors; u64 id; } Disk;
 static Disk disks[16];
 static int n_disks, current = -1;
 static u8 track[TRACKS][TRACK_MAX];
@@ -104,6 +104,10 @@ static int decode_track(Disk *k, int h) {
     }
     return changed;
 }
+/* Ein Mod hat die Diskette geaendert: in der Kopie auf der Platte steht nur, was das Spiel selbst geschrieben hat */
+static void swap_base(u8 *d, const u8 *from, const u8 *to, size_t n) {
+    for (size_t at = 0; at < n; at += 256) { size_t len = n - at < 256 ? n - at : 256; if (!memcmp(d + at, from + at, len)) memcpy(d + at, to + at, len); }
+}
 void disk_flush(void) {
     if (current < 0) return;
     Disk *k = &disks[current];
@@ -114,13 +118,26 @@ void disk_flush(void) {
     snprintf(tmp, sizeof tmp, "%s.neu", k->save);
     FILE *f = fopen(tmp, "wb");
     if (!f) { perror(tmp); return; }
-    int ok = fwrite(k->image, 1, k->size, f) == k->size;
+    u8 *out = malloc(k->size);
+    memcpy(out, k->image, k->size);
+    if (k->plain) swap_base(out, k->orig, k->plain, k->size);
+    int ok = fwrite(out, 1, k->size, f) == k->size;
+    free(out);
     if (fclose(f) || !ok || rename(tmp, k->save)) perror(k->save);
+}
+u8 *disk_to_patch(u64 id, size_t *n) {
+    for (int i = 0; i < n_disks; i++) if (disks[i].id == id) {
+        Disk *k = &disks[i];
+        if (!k->plain) { k->plain = malloc(k->size); memcpy(k->plain, k->orig, k->size); }
+        *n = k->size;
+        return k->orig;                          /* boot() legt daraus das Abbild an */
+    }
+    return 0;
 }
 static void own_copy(Disk *k) {
     size_t n;
     u8 *own = k->save[0] ? res_read(k->save, &n) : 0;
-    if (own && n == k->size) memcpy(k->image, own, n);
+    if (own && n == k->size) { memcpy(k->image, own, n); if (k->plain) swap_base(k->image, k->plain, k->orig, n); }
     free(own);
 }
 int disk_add(const char *path) {
@@ -167,6 +184,7 @@ int disk_insert(int i) {
 int disk_count(void) { return n_disks; }
 int disk_current(void) { return current; }
 const char *disk_name(int i) { return i >= 0 && i < n_disks ? disks[i].name : ""; }
+u64 disk_id_of(int i) { return disks[i].id; }
 u64 disk_id(void) { return n_disks ? disks[0].id : tape_id(); }
 u64 media_id(void) {
     u64 h = fnv(&(u64){tape_id()}, 8, FNV);

@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include "bus.h"
 #include "recomp.h"
+#include "mods.h"
 enum { UNKNOWN, VALID, STALE };
 int use_translated = 1, hw_touched;
 u64 n_interp, n_native;
@@ -201,6 +202,7 @@ int verify_result(void) {
 }
 
 void run_frame(void) {
+    mods_frame();
     Cpu *c = &m.cpu;
     m.frame_done = 0;
     while (!m.frame_done) {

@@ -61,7 +61,7 @@ void input_release(void);                     /* alles loslassen, Gehaltenes bis
 extern int input_warp;                        /* Vorspultaste gedrueckt */
 
 /* Menue */
-enum { DO_NOTHING, DO_CLOSE, DO_RESTART, DO_QUIT, DO_STEP, DO_AUDIO, DO_TONE, DO_WINDOW, DO_MENU, DO_SAVE, DO_LOAD, DO_SOURCE, DO_PLAY, DO_TITLE, DO_NET, DO_CONTINUE, DO_PORT };
+enum { DO_NOTHING, DO_CLOSE, DO_RESTART, DO_QUIT, DO_STEP, DO_AUDIO, DO_TONE, DO_WINDOW, DO_MENU, DO_SAVE, DO_LOAD, DO_SOURCE, DO_PLAY, DO_TITLE, DO_NET, DO_RELOAD, DO_CONTINUE, DO_PORT };
 extern int menu_open;
 extern int starting;                          /* Startmenue: dahinter spielt sich das Spiel selbst */
 void menu_start(void);
@@ -75,6 +75,7 @@ void ui_banner(SDL_Renderer *r, const char *s);
 void menu_show(void);
 int menu_event(const SDL_Event *e);           /* liefert DO_... */
 int menu_tick(void);
+int menu_drop(const char *path);              /* Datei ins Fenster gezogen; nur im Startmenue */
 void menu_draw(SDL_Renderer *r);
 /* window.c */
 void state_path(int slot, char *out, size_t n);       /* 0: Weitermachen */

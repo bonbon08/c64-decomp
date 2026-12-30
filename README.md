@@ -31,7 +31,7 @@ python3 -m venv .venv
 
 ```sh
 c64decomp port spiel.d64 -o out/port --play              # spielen; dabei wird gelernt, danach übersetzt
-out/port/spiel spiel.d64 --hd 4 --aa 8                   # übersetztes Spiel starten, F12 = Einstellungen
+out/port/spiel --hd 4 --aa 8                             # übersetztes Spiel starten, F12 = Einstellungen
 c64decomp bundle spiel.d64 --learned out/port -o spiel   # alles in eine Datei packen
 ```
 
@@ -44,6 +44,7 @@ Was beim Spielen nicht erreicht wurde, führt der Interpreter aus. Weitere Läuf
 | [Spiele nach C übersetzen](docs/GAMES.md) | Übersetzer, Bedienung, Tasten, Optionen, Eingabeskripte |
 | [Grafische Oberfläche](docs/GUI.md) | dasselbe ohne Befehlszeile |
 | [Bild auffrischen](docs/REMASTER.md) | Auflösung, Glättung, Grafikpakete, Profile |
+| [Mods und Spielstände](docs/MODS.md) | Mods benutzen und machen, Spielstände exportieren und importieren |
 | [Disketten zerlegen](docs/ANALYSIS.md) | Dateien, Grafik, Assembler |
 | [Musik und Klänge](docs/SOUND.md) | SID, WAV, MIDI herausholen |
 | [Getestet und Grenzen](docs/COMPATIBILITY.md) | was gemessen wurde, was fehlt |

@@ -17,6 +17,7 @@
 #include <unistd.h>
 #include "c64.h"
 #include "net.h"
+#include "mods.h"
 #include "profile.h"
 
 #define PROTO 1
@@ -73,7 +74,7 @@ extern const char *auto_name;
 u64 net_id(void) {
     static u64 h;
     if (h) return h;
-    u64 a[3] = {runtime_id, media_id(), fast_load};
+    u64 a[4] = {runtime_id, media_id(), fast_load, mods_hash};
     h = fnv(a, sizeof a, FNV);
     h = fnv(rom_basic, sizeof rom_basic, fnv(rom_kernal, sizeof rom_kernal, h));
     return h = fnv(rom_char, sizeof rom_char, fnv(rom_drive, sizeof rom_drive, h));

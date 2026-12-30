@@ -91,6 +91,12 @@ int state_save(const char *path);
 int state_load(const char *path);
 int state_pack(u8 **out, size_t *n);
 int state_unpack(const u8 *d, size_t n);
+int state_fits(const u8 *d, size_t n);       /* Speicherstand dieses Spiels und dieser Fassung? */
+u8 *disk_to_patch(u64 id, size_t *n);        /* Abbild zum Aendern vor dem Start, 0: nicht dabei */
+u8 *tape_to_patch(u64 id, size_t *n);
+u64 disk_id_of(int i);
+const char *media_name(void);
+void code_written(u16 a);
 void boot(int original);                /* neu starten; original: Disketten wie ausgeliefert, nichts wird gesichert */
 int loading(void);                      /* lohnt sich Vorspulen? einmal je Bild fragen */
 void loading_reset(void);

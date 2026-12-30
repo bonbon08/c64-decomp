@@ -114,11 +114,23 @@ static int n_tape, tape_at;
 static u64 tape_hash;
 int tape_present(void) { return n_tape; }
 u64 tape_id(void) { return tape_hash; }
+static struct { u8 *d; size_t n; u64 id; char name[256]; } raw_tape[16];
+static int n_raw;
+u8 *tape_to_patch(u64 id, size_t *n) {
+    for (int i = 0; i < n_raw; i++) if (raw_tape[i].id == id) { *n = raw_tape[i].n; return raw_tape[i].d; }
+    return 0;
+}
+const char *media_name(void) { return disk_count() ? disk_name(0) : n_raw ? raw_tape[0].name : "Spiel"; }
 int tape_add(const char *path) {
     size_t n;
     u8 *d = res_read(path, &n);
     if (!d || n < 3) return 0;
     tape_hash = fnv(d, n, tape_hash ? tape_hash : FNV);
+    if (n_raw < 16) {
+        const char *base = strrchr(path, '/');
+        raw_tape[n_raw].d = d; raw_tape[n_raw].n = n; raw_tape[n_raw].id = fnv(d, n, FNV);
+        snprintf(raw_tape[n_raw++].name, 256, "%s", base ? base + 1 : path);
+    }
     if (n > 64 && !memcmp(d, "C64", 3)) {
         int entries = d[34] | d[35] << 8;
         if (entries > 64 || !entries) entries = 64;
@@ -249,6 +261,12 @@ static int read_all(FILE *f) {
              fread(&id, 8, 1, f) == 1 && id == disk_id() && fread(&got, sizeof got, 1, f) == 1 && fread(&at, sizeof at, 1, f) == 1;
     if (ok) { m = got; tape_at = at; tracks_state(f, 0); map_update(); recomp_flush(); }
     return ok;
+}
+int state_fits(const u8 *d, size_t n) {
+    u32 size; u64 id;
+    if (n < 20 + sizeof m || memcmp(d, MAGIC, 8)) return 0;
+    memcpy(&size, d + 8, 4); memcpy(&id, d + 12, 8);
+    return size == sizeof m && id == disk_id();
 }
 int state_save(const char *path) {
     char tmp[1300];

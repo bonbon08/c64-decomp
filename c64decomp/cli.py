@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import decompile, disasm, flux, gfx, media, pack, port, sound, viewer
+from . import decompile, disasm, flux, gfx, media, mod, pack, port, sound, viewer
 
 
 def _safe(name: str) -> str:
@@ -163,6 +163,18 @@ def cmd_pack(a) -> None:
     print(f"{a.o}: {n} Grafiken, {scale}fach")
 
 
+def cmd_mod(a) -> None:
+    root = a.ordner.resolve()
+    with tempfile.TemporaryDirectory() as t:
+        if a.medium:
+            for line in mod.create(root, _files(a.medium, Path(t)), a.changed, a.name, a.info):
+                print(line)
+        elif a.changed or not (root / "mod.txt").is_file():
+            raise ValueError("--medium ORIGINAL fehlt")
+    if a.zip:
+        print(mod.pack(root))
+
+
 def cmd_gui(a) -> None:
     try:
         from . import gui
@@ -228,6 +240,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--auto", action="store_true", help="automatisch vergroessern und gleich packen")
     p.add_argument("--hd", type=Path, help="Ordner mit bearbeiteten Bildern packen")
     p.add_argument("--orig", type=Path, help="Ordner der Originale (sonst neben --hd)")
+    p = sub.add_parser("mod", help="Mod fuer ein Spiel anlegen und als ZIP packen")
+    p.set_defaults(run=cmd_mod)
+    p.add_argument("ordner", type=Path)
+    p.add_argument("--medium", action="append", default=[], type=Path, help="Original, bei mehreren in der Reihenfolge des Spiels")
+    p.add_argument("--changed", action="append", default=[], type=Path, help="geaenderte Fassung dazu (gleiche Reihenfolge)")
+    p.add_argument("--name", help="Anzeigename")
+    p.add_argument("--info", help="Beschreibung in einem Satz")
+    p.add_argument("--zip", action="store_true", help="ZIP zum Weitergeben schreiben")
     p = sub.add_parser("gui", help="grafische Oberflaeche")
     p.set_defaults(run=cmd_gui)
     p.add_argument("--ordner", type=Path, help="Projektordner, sonst der zuletzt benutzte")

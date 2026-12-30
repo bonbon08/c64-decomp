@@ -4,7 +4,7 @@ import struct
 import subprocess
 
 import pytest
-from mk import Asm, d64, g64
+from mk import Asm, d64, g64, t64
 from PIL import Image
 
 from c64decomp import decompile, disasm, flux, media, pack, port, viewer
@@ -52,6 +52,16 @@ def test_start_menu_play_save_and_continue(exe, tmp_path, window):
     assert middle(tmp_path / "b.ppm") == RED
 
 
+def test_built_program_finds_its_game(roms, tmp_path, run):
+    """Per Doppelklick, also ohne Angabe und aus einem fremden Ordner"""
+    p = loop_game(tmp_path / "s.prg")
+    exe = port.port([p], tmp_path / "o", [], 300, False, log=lambda s: None)
+    p.unlink()
+    for args, there in (([], True), (["--basic"], False)):
+        run(exe, "--frames", 400, "--dump", tmp_path / "d", *args)
+        assert ((tmp_path / "d").read_bytes()[0xC001] != 0xFF and (tmp_path / "d").read_bytes()[0x0810:0x0815] == bytes([0xA9, 2, 0x8D, 0x20, 0xD0])) == there
+
+
 def test_short_new_game_keeps_the_old_state(exe, tmp_path, window):
     p = loop_game(tmp_path / "s.prg")
     window(exe, p, "--no-learn", keys="5 key Return\n1600 quit\n")
@@ -68,13 +78,13 @@ def test_settings_are_kept(exe, tmp_path, window):
     assert f"spiel {port.disk_id(p)} 0 1 " in text
 
 
-@pytest.mark.parametrize("kind", ["prg", "d64", "g64"])
+@pytest.mark.parametrize("kind", ["prg", "t64", "d64", "g64"])
 def test_disk_id_matches_the_runtime(exe, tmp_path, window, kind):
     prg = loop_game(tmp_path / "s.prg")
     disk = tmp_path / f"s.{kind}"
     if kind != "prg":
         img = d64({"SPIEL": prg.read_bytes()})
-        disk.write_bytes(img if kind == "d64" else g64(img))
+        disk.write_bytes(t64({"SPIEL": prg.read_bytes()}) if kind == "t64" else img if kind == "d64" else g64(img))
     window(exe, disk, "--no-learn", "--play", keys="20 key F6\n30 quit\n")
     assert next((tmp_path / "daten/c64decomp").glob("*.1.state")).name.startswith(port.disk_id(disk))
 

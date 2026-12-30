@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 #include "ui.h"
 #include "learn.h"
 #include "net.h"
@@ -11,6 +12,7 @@
 #include "video.h"
 extern const char *demo_state, *demo_input, *auto_name, *ui_script;
 extern int start_menu, keep_learning;
+extern char **self_args;
 
 static SDL_AudioDeviceID dev;
 static void audio_open(void) {
@@ -150,14 +152,14 @@ static int learn_screen(SDL_Renderer *r) {
 
 /* --- Bedienung aus einer Datei, zum Pruefen des Fensters: "BILD key Return", "BILD shot DATEI", "BILD quit" --- */
 static FILE *ui_file;
-static char ui_line[300];
+static char ui_line[1200], ui_drop[1100];
 static void ui_replay(SDL_Renderer *r, int n) {
     if (!ui_file) return;
     for (;;) {
-        char what[20], arg[260] = "";
+        char what[20], arg[1100] = "";
         int at;
         if (!*ui_line && !fgets(ui_line, sizeof ui_line, ui_file)) { fclose(ui_file); ui_file = 0; return; }
-        if (sscanf(ui_line, "%d %19s %259[^\r\n]", &at, what, arg) < 2) { *ui_line = 0; continue; }
+        if (sscanf(ui_line, "%d %19s %1099[^\r\n]", &at, what, arg) < 2) { *ui_line = 0; continue; }
         if (at > n) return;
         *ui_line = 0;
         SDL_Event e;
@@ -168,6 +170,7 @@ static void ui_replay(SDL_Renderer *r, int n) {
             e.key.keysym = (SDL_Keysym){.scancode = s, .sym = SDL_GetKeyFromScancode(s)};
             SDL_PushEvent(&e);
         }
+        if (!strcmp(what, "drop")) snprintf(ui_drop, sizeof ui_drop, "%s", arg);     /* sdl2-compat vertraegt kein eingespeistes SDL_DROPFILE */
         if (!strcmp(what, "quit")) { e.type = SDL_QUIT; SDL_PushEvent(&e); }
         if (!strcmp(what, "shot")) {
             int w, h;
@@ -219,7 +222,8 @@ int window_main(const char *title) {
     u64 freq = SDL_GetPerformanceFrequency(), due = SDL_GetPerformanceCounter(), drawn = 0;
     unsaved = 1;
     if (start_menu && set.start) { if (demo_input) script_load(demo_input); menu_start(); demo_begin(); }
-    int run = 1, loops = 0;
+    int run = 1, loops = 0, reload = 0;
+    if (!disk_id()) tell("Kein Spiel geladen: Programm mit einer Diskette starten, etwa SPIEL disk1.d64", 1500);
     const char *first_name = auto_name;
 #define DO(what) do { \
         switch (what) { \
@@ -235,6 +239,7 @@ int window_main(const char *title) {
         case DO_TITLE: input_release(); keep_state(); net_leave(); was = NET_OFF; menu_start(); demo_begin(); if (dev) SDL_ClearQueuedAudio(dev); break; \
         case DO_NET: auto_name = menu_variant() ? menu_variant() : first_name; last_warp = auto_warp; net_start((NetRules){.mouse = set.mouse, .port = set.port, .warp = auto_warp}); break; \
         case DO_QUIT: run = 0; break; \
+        case DO_RELOAD: run = 0; reload = 1; break; \
         case DO_AUDIO: audio_open(); audio_tone(); break; \
         case DO_TONE: audio_tone(); break; \
         case DO_WINDOW: apply_window(w); break; \
@@ -262,12 +267,18 @@ int window_main(const char *title) {
         while (SDL_PollEvent(&e)) {
             pads_event(&e);
             if (e.type == SDL_QUIT) run = 0;
+            else if (e.type == SDL_DROPFILE) { snprintf(ui_drop, sizeof ui_drop, "%s", e.drop.file); SDL_free(e.drop.file); }
             else if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.scancode == SDL_SCANCODE_F11) { set.fullscreen ^= 1; apply_window(w); settings_save(); }
             else if (menu_open) { todo = menu_event(&e); DO(todo); }
             else if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F12) { if (!e.key.repeat) DO(DO_MENU); }
             else if (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) input_key(&e.key);
             else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) input_release();
             else if (e.type == SDL_MOUSEMOTION && set.mouse) { if (net_state == NET_PLAYING) net_mouse(e.motion.xrel, e.motion.yrel); else mouse_x += e.motion.xrel, mouse_y -= e.motion.yrel; }
+        }
+        if (*ui_drop) {
+            if (starting && net_state == NET_OFF) { todo = menu_drop(ui_drop); DO(todo); }
+            else tell("Spielstände und Mods nimmt das Startmenü an: F12, „Zum Startmenü“", 250);
+            *ui_drop = 0;
         }
         todo = menu_open ? menu_tick() : input_poll();
         DO(todo);
@@ -350,5 +361,9 @@ int window_main(const char *title) {
     learn_save();
     if (dev) SDL_CloseAudioDevice(dev);
     SDL_Quit();
+    if (reload && !hurry) {                    /* Mods wirken von Anfang an: Programm noch einmal beginnen */
+        execv("/proc/self/exe", self_args);
+        perror("Neuladen");
+    }
     return 0;
 }

@@ -4,15 +4,18 @@
 #include <stdlib.h>
 #include <strings.h>
 #include <time.h>
+#include <unistd.h>
 #include <sys/stat.h>
 #include "bus.h"
 #include "recomp.h"
 #include "learn.h"
+#include "mods.h"
 #include "net.h"
 #include "profile.h"
 #include "video.h"
 int window_main(const char *title);
 int start_menu, keep_learning;
+char **self_args;                       /* fuer den Neustart mit anderen Mods */
 const char *demo_state, *demo_input, *ui_script;
 extern int fire_rate;
 extern const char *auto_name;
@@ -82,6 +85,25 @@ static int net_run(int guests, const char *join, u32 frames) {
 }
 static int has_ending(const char *p, const char *e) { size_t a = strlen(p), b = strlen(e); return a > b && !strcasecmp(p + a - b, e); }
 
+/* Ohne Angabe gestartet, etwa per Doppelklick: das Spiel, fuer das dieses Programm gebaut wurde (medien/liste.txt daneben) */
+static int own_media(const char **media, int max) {
+    static char dir[1000], path[17][1300];
+    char list[1100], line[260];
+    int n = 0;
+    ssize_t len = readlink("/proc/self/exe", dir, sizeof dir - 1);
+    if (len <= 0 || !strrchr(dir, '/')) return 0;
+    *strrchr(dir, '/') = 0;
+    snprintf(list, sizeof list, "%s/medien/liste.txt", dir);
+    FILE *f = fopen(list, "r");
+    while (f && n < max && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!*line) continue;
+        snprintf(path[n], sizeof path[n], "%s/medien/%s", dir, line);
+        media[n] = path[n]; n++;
+    }
+    if (f) fclose(f);
+    return n;
+}
 int main(int argc, char **given) {
     int n = 0;
     while (embedded_args[n]) n++;
@@ -90,6 +112,9 @@ int main(int argc, char **given) {
     for (int i = 0; i < n; i++) argv[1 + i] = (char *)embedded_args[i];     /* eigene Angaben ueberstimmen eingebaute */
     for (int i = 1; i < argc; i++) argv[n + i] = given[i];
     argc += n;
+    self_args = given;
+    const char *with[MODS], *save_out = 0, *save_in = 0, *install = 0;
+    int n_with = 0, use_mods = 1, basic = 0;
     u32 frames = 0, every = 0, hash_every = 0;
     const char *roms = 0, *shots = 0, *learn = 0, *wav = 0, *dump = 0, *from = 0, *to = 0, *media[17];
     int snaps = 0;
@@ -112,6 +137,12 @@ int main(int argc, char **given) {
         else if (!strcmp(argv[i], "--sound-call") && i + 8 < argc) { call = argv + i + 1; i += 8; }
         else if (!strcmp(argv[i], "--sound-render") && i + 5 < argc) { render = argv + i + 1; i += 5; }
         else if (ARG("--dump")) dump = argv[++i];
+        else if (ARG("--mod")) { if (n_with == MODS) return 2; with[n_with++] = argv[++i]; }
+        else if (!strcmp(argv[i], "--no-mods")) use_mods = 0;
+        else if (!strcmp(argv[i], "--basic")) basic = 1;
+        else if (ARG("--install-mod")) install = argv[++i];
+        else if (ARG("--export-saves")) save_out = argv[++i];
+        else if (ARG("--import-saves")) save_in = argv[++i];
         else if (ARG("--load-state")) from = argv[++i];
         else if (ARG("--save-state")) to = argv[++i];
         else if (ARG("--name")) auto_name = argv[++i];
@@ -144,6 +175,7 @@ int main(int argc, char **given) {
         else if (argv[i][0] == '-') { fprintf(stderr, "Unbekannte oder unvollstaendige Option %s\n", argv[i]); return 2; }
         else if (n_media < 17) media[n_media++] = argv[i];
     }
+    if (!n_media && !basic && !call && !render) n_media = own_media(media, 17);
     if (hd < 1 || hd > 8) hd = 1;
     if (render) return sound_render(render, wav_head);
     if (roms ? !roms_load(roms) : !(roms_load("@/roms") || roms_load("/usr/share/vice") || roms_load("/usr/lib/vice") || roms_load("/usr/local/share/vice"))) {
@@ -162,6 +194,16 @@ int main(int argc, char **given) {
         disk_insert(0);
         if (!m.drv.attached && !no_drive) fprintf(stderr, "Laufwerks-ROM fehlt (drive.rom): Disketten laufen nicht\n");
     }
+    if (save_out || save_in || install) {
+        char what[200] = "";
+        const char *err = !disk_id() ? "Dazu gehört ein Spiel" : save_out ? saves_export(save_out) : save_in ? saves_import(save_in, what, sizeof what) : mod_install(install, what, sizeof what);
+        if (err) { fprintf(stderr, "%s: %s\n", save_out ? save_out : save_in ? save_in : install, err); return 1; }
+        printf(save_out ? "Spielstände gespeichert: %s\n" : save_in ? "Eingespielt: %s\n" : "Mod eingerichtet und eingeschaltet: %s\n", save_out ? save_out : what);
+        return 0;
+    }
+    for (int i = 0; i < n_with; i++) { const char *err = mod_load(with[i]); if (err) { fprintf(stderr, "Mod %s: %s\n", with[i], err); return 1; } }
+    if (!frames && use_mods && !n_with && !learn && !call && !render && disk_id()) mods_load();
+    if (mods_hash && disk_count()) { disks_fresh(0); disk_insert(0); }
     m.autostart = n_media > 0;
     if (learn) trace_start();
     if (keep_learning && frames && disk_id()) {        /* ohne Fenster, zum Pruefen */

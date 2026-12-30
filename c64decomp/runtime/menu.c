@@ -6,10 +6,11 @@
 #include "profile.h"
 #include "video.h"
 #include "net.h"
+#include "mods.h"
 
 int menu_open, audio_ok, starting;
 static SDL_Texture *font;
-enum { PAGE_MAIN, PAGE_KEYS, PAGE_PAD, PAGE_KEYS2, PAGE_WHO, PAGE_START, PAGE_NET, PAGE_LOBBY };
+enum { PAGE_MAIN, PAGE_KEYS, PAGE_PAD, PAGE_KEYS2, PAGE_WHO, PAGE_START, PAGE_NET, PAGE_LOBBY, PAGE_MODS, PAGE_SAVES };
 static int page, sel, slot, capture, nav_old, wait_release;
 static u32 nav_next, capture_end;
 static float row_y[48], row_h, box_x, box_w, slot_x[2];
@@ -61,10 +62,13 @@ void ui_banner(SDL_Renderer *r, const char *s) {
 /* -- Inhalt ------------------------------------------------------------ */
 enum { M_RESUME, M_H1, M_FULL, M_ASPECT, M_INTEGER, M_HD, M_SMOOTH, M_BLEND, M_CRT, M_PALETTE, M_H2, M_VOLUME, M_SID, M_AUDIO, M_TONE,
        M_H3, M_SOURCE, M_PORT, M_MOUSE, M_PLAYERS, M_WHO, M_KEYS, M_KEYS2, M_PAD, M_AUTO, M_H4, M_DISK, M_WARP, M_SLOT, M_SAVE, M_LOAD, M_RESTART, M_START, M_LEARN, M_TITLE, M_QUIT, M_N };
-enum { S_CONTINUE, S_PLAY, S_VARIANT, S_LOAD, S_NET, S_SETUP, S_QUIT, S_N };
+enum { S_CONTINUE, S_PLAY, S_VARIANT, S_LOAD, S_SAVES, S_MODS, S_NET, S_SETUP, S_QUIT, S_N };
 #define GAMES 4
 enum { N_HOST, N_JOIN, N_GAME, N_BACK = N_GAME + GAMES, N_N };
 enum { L_ADDRESS, L_PLAYERS, L_START, L_LEAVE, L_N };
+enum { V_EXPORT, V_IMPORT, V_BACK, V_N };
+static char found[16][256];
+static int n_found, found_at, mods_changed;
 static NetGame games[GAMES];
 static int n_games, typing, variant, can_continue;
 const char *menu_variant(void) { return game.n_variants ? game.variant[variant].file : 0; }
@@ -78,6 +82,7 @@ static int header(int i) { return page == PAGE_LOBBY ? i < L_START : page == PAG
 /* Die Diskettenzeile braucht nur, wer selbst wechseln muss */
 static int hidden(int i) {
     if (page == PAGE_START) return i == S_CONTINUE ? !can_continue : i == S_VARIANT && game.n_variants < 2;
+    if (page == PAGE_SAVES) return i == V_IMPORT && !n_found;
     if (page == PAGE_NET) return i >= N_GAME + n_games && i < N_BACK;
     if (page == PAGE_LOBBY) return i == L_START && net_state != NET_HOSTING;
     if (page != PAGE_MAIN) return 0;
@@ -86,12 +91,22 @@ static int hidden(int i) {
     return i == M_DISK && (disk_count() < 2);
 }
 static int actions(void) { return page == PAGE_KEYS2 ? A_STICK : page == PAGE_WHO ? DEVICES : A_N; }      /* Zeilen vor "Standard" und "Zurueck" */
-static int rows(void) { return page == PAGE_START ? S_N : page == PAGE_NET ? N_N : page == PAGE_LOBBY ? L_N : page == PAGE_MAIN ? M_N : actions() + 2; }
+static int rows(void) { return page == PAGE_MODS ? n_mods + 1 : page == PAGE_SAVES ? V_N : page == PAGE_START ? S_N : page == PAGE_NET ? N_N : page == PAGE_LOBBY ? L_N : page == PAGE_MAIN ? M_N : actions() + 2; }
 static void value(int i, char *o, int n) {
     static const char *aspect[] = {"Original (PAL)", "Quadratische Punkte", "4:3", "16:9", "Fenster füllen"};
     const char *yes = "An", *no = "Aus";
     *o = 0;
-    if (page == PAGE_START) { if (i == S_CONTINUE) state_label(0, o, n); if (i == S_LOAD) state_label(set.slot, o, n); if (i == S_VARIANT) snprintf(o, n, "%s", game.variant[variant].name); return; }
+    if (page == PAGE_START) { if (i == S_CONTINUE) state_label(0, o, n); if (i == S_LOAD) state_label(set.slot, o, n); if (i == S_VARIANT) snprintf(o, n, "%s", game.variant[variant].name); if (i == S_MODS && mods_active()) snprintf(o, n, "%d an", mods_active()); return; }
+    if (page == PAGE_MODS) { if (i < n_mods) snprintf(o, n, "%s", mods[i].problem ? "passt nicht" : mods[i].on ? yes : no); return; }
+    if (page == PAGE_SAVES) {
+        if (i == V_IMPORT) {                                       /* vom Namen nur das Datum */
+            const char *d = strstr(found[found_at], "_Spielstaende");
+            int j, mo, t, h, min;
+            if (d && sscanf(d, "_Spielstaende_%4d-%2d-%2d_%2d%2d", &j, &mo, &t, &h, &min) == 5) snprintf(o, n, "Datei vom %02d.%02d.%02d %02d:%02d", t, mo, j % 100, h, min);
+            else snprintf(o, n, "%s", found[found_at]);
+        }
+        return;
+    }
     if (page == PAGE_NET) {
         if (i == N_JOIN) { if (typing) snprintf(o, n, "%s_", set.address); else snprintf(o, n, "%s", *set.address ? set.address : "Adresse eingeben"); }
         else if (i >= N_GAME && i < N_BACK) { NetGame *g = &games[i - N_GAME]; if (g->fits) snprintf(o, n, "%s, %d Spieler", g->address, g->players); else snprintf(o, n, "%s (andere Fassung)", g->address); }
@@ -154,7 +169,15 @@ static void step_audio(int d) {
     cur = (cur + d + n + 1) % (n + 1);
     snprintf(set.audio, sizeof set.audio, "%s", cur ? SDL_GetAudioDeviceName(cur - 1, 0) : "");
 }
+static int toggle_mod(int i) {
+    mods_toggle(i);
+    mods_changed = 1;
+    snprintf(note, sizeof note, "%s", mods[i].problem ? mods[i].problem : *mods[i].info ? mods[i].info : "Gilt nach „Zurück“.");
+    return DO_NOTHING;
+}
 static int change(int i, int d) {
+    if (page == PAGE_MODS) return i < n_mods ? toggle_mod(i) : DO_NOTHING;
+    if (page == PAGE_SAVES) { if (i == V_IMPORT && n_found) found_at = (found_at + d + n_found) % n_found; return DO_NOTHING; }
     if (page == PAGE_START) { if (i == S_LOAD) set.slot = (set.slot - 1 + d + SLOTS) % SLOTS + 1; if (i == S_VARIANT) variant = (variant + d + game.n_variants) % game.n_variants; return DO_NOTHING; }
     if (page != PAGE_MAIN) return DO_NOTHING;
     switch (i) {
@@ -214,6 +237,8 @@ void menu_show(void) { menu_open = 1; open_page(PAGE_MAIN); *note = 0; nav_old =
 static int back(void) {
     settings_save();
     if (page == PAGE_START) return DO_NOTHING;
+    if (page == PAGE_MODS) { open_page(PAGE_START); sel = S_MODS; return mods_changed ? DO_RELOAD : DO_NOTHING; }
+    if (page == PAGE_SAVES) { open_page(PAGE_START); sel = S_SAVES; return DO_NOTHING; }
     if (page == PAGE_NET) { net_search_end(); open_page(PAGE_START); sel = S_NET; return DO_NOTHING; }
     if (page == PAGE_LOBBY) { net_leave(); open_page(PAGE_NET); return DO_NOTHING; }
     if (page == PAGE_MAIN && starting) { open_page(PAGE_START); sel = S_SETUP; return DO_NOTHING; }
@@ -227,15 +252,49 @@ static Bind (*table(void))[2] { return page == PAGE_KEYS ? set.key : pad_current
 static void step_who(int dev, int d) { set.who[dev] = (set.who[dev] + d + WHO_OFF + 1) % (WHO_OFF + 1); }
 /* belegte Taste oder Knopf in Zeile i, Spalte s */
 static Bind *bind_at(int i, int s) { return page == PAGE_KEYS2 ? s ? 0 : &set.key2[i] : table() ? &table()[i][s] : 0; }
+static void mods_page(void) { open_page(PAGE_MODS); *note = 0; }
+static void saves_page(void) { n_found = saves_find(found, 16); found_at = 0; open_page(PAGE_SAVES); can_continue = state_exists(0); }
+/* Datei ins Fenster gezogen: Spielstaende oder ein Mod. Liefert DO_RELOAD, wenn das Spiel neu geladen werden muss */
+int menu_drop(const char *path) {
+    char what[120], text[200];
+    if (!starting) return DO_NOTHING;
+    if (is_saves(path)) {
+        const char *err = saves_import(path, what, sizeof what);
+        saves_page();
+        sel = V_BACK;
+        snprintf(text, sizeof text, err ? "%s" : "Eingespielt: %s", err ? err : what);
+    } else {
+        const char *err = mod_install(path, what, sizeof what);
+        mods_page();
+        if (!err) mods_changed = 1;
+        snprintf(text, sizeof text, err ? "%s" : "Eingeschaltet: %s", err ? err : what);
+    }
+    menu_note(text);
+    return DO_NOTHING;
+}
 static int enter(void) {
     if (page == PAGE_START) switch (sel) {
     case S_CONTINUE: settings_save(); return DO_CONTINUE;
     case S_PLAY: settings_save(); return DO_PLAY;
     case S_VARIANT: return change(sel, 1);
     case S_LOAD: settings_save(); return DO_LOAD;
+    case S_SAVES: saves_page(); return DO_NOTHING;
+    case S_MODS: mods_page(); return DO_NOTHING;
     case S_NET: n_games = 0; open_page(PAGE_NET); return DO_NOTHING;
     case S_SETUP: open_page(PAGE_MAIN); return DO_NOTHING;
     default: settings_save(); return DO_QUIT;
+    }
+    if (page == PAGE_MODS) return sel < n_mods ? toggle_mod(sel) : back();
+    if (page == PAGE_SAVES) {
+        char path[1000], text[200];
+        if (sel == V_BACK) return back();
+        saves_default_path(path, sizeof path);
+        if (sel == V_EXPORT) {
+            const char *err = saves_export(path);
+            saves_page();
+            if (err) menu_note(err); else { *strrchr(path, '/') = 0; snprintf(text, sizeof text, "ZIP liegt im Ordner %.150s", strrchr(path, '/') ? strrchr(path, '/') + 1 : path); menu_note(text); }
+        } else { strcpy(strrchr(path, '/') + 1, found[found_at]); menu_drop(path); }
+        return DO_NOTHING;
     }
     if (page == PAGE_NET) {
         if (sel == N_HOST) { net_search_end(); if (net_host()) open_page(PAGE_LOBBY); }
@@ -390,7 +449,7 @@ void menu_draw(SDL_Renderer *r) {
     fill(r, box_x, y, box_w, bh, small ? 0xD0141A28 : 0xF0141A28);
     fill(r, box_x, y, box_w, row_h * 0.12f, 0xFFE0A030);
     y += row_h * 0.6f;
-    ui_text(r, x, y, k, 0xE0A030, page == PAGE_START ? (*game.name ? game.name : "Startmenü") : page == PAGE_NET ? "Mehrspieler im Netzwerk" : page == PAGE_LOBBY ? (net_state == NET_HOSTING ? "Eigenes Netzwerkspiel" : "Warte auf den Gastgeber") : page == PAGE_MAIN ? "Einstellungen" : page == PAGE_KEYS ? "Tastatur belegen" : page == PAGE_KEYS2 ? "Zweite Tastaturbelegung" : page == PAGE_WHO ? "Geräte verteilen" : "Controller belegen");
+    ui_text(r, x, y, k, 0xE0A030, page == PAGE_MODS ? "Mods" : page == PAGE_SAVES ? "Spielstände mitnehmen" : page == PAGE_START ? (*game.name ? game.name : "Startmenü") : page == PAGE_NET ? "Mehrspieler im Netzwerk" : page == PAGE_LOBBY ? (net_state == NET_HOSTING ? "Eigenes Netzwerkspiel" : "Warte auf den Gastgeber") : page == PAGE_MAIN ? "Einstellungen" : page == PAGE_KEYS ? "Tastatur belegen" : page == PAGE_KEYS2 ? "Zweite Tastaturbelegung" : page == PAGE_WHO ? "Geräte verteilen" : "Controller belegen");
     if (page == PAGE_PAD && pad_current()) { snprintf(v, sizeof v, "%s", pad_current()->name); clip(v, 34); ui_text(r, box_x + box_w - (ui_columns(v) + 2) * cw, y, k, 0x8090A8, v); }
     y += row_h * 1.4f;
     slot_x[0] = box_x + 23 * cw; slot_x[1] = box_x + 41 * cw;
@@ -399,16 +458,21 @@ void menu_draw(SDL_Renderer *r) {
         row_y[i] = y;
         if (hidden(i)) { y -= row_h; continue; }
         if (small) {
-            static const char *start_label[S_N] = {"Weitermachen", "Spielen", "Auswahl", "Stand laden", "Mehrspieler im Netzwerk", "Einstellungen", "Beenden"};
+            static const char *start_label[S_N] = {"Weitermachen", "Spielen", "Auswahl", "Stand laden", "Export und Import", "Mods", "Mehrspieler im Netzwerk", "Einstellungen", "Beenden"};
             static const char *net_label[N_N] = {"Spiel eröffnen", "Beitreten", "Gefunden", "Gefunden", "Gefunden", "Gefunden", "Zurück"};
             static const char *lobby_label[L_N] = {"Adresse", "Spieler", "Los geht's", "Abbrechen"};
             if (i == sel) fill(r, box_x + cw, y, box_w - 2 * cw, row_h, 0xFF2C4A78);
-            ui_text(r, x, y, k, header(i) ? 0x6FA8DC : i == sel ? 0xFFFFFF : 0xC8D0DC, page == PAGE_START ? start_label[i] : page == PAGE_NET ? net_label[i] : lobby_label[i]);
+            static const char *saves_label[V_N] = {"Exportieren", "Importieren", "Zurück"};
+            char mod_label[60];
+            snprintf(mod_label, sizeof mod_label, "%s", page == PAGE_MODS && i < n_mods ? mods[i].name : "Zurück");
+            clip(mod_label, 28);
+            ui_text(r, x, y, k, header(i) ? 0x6FA8DC : i == sel ? 0xFFFFFF : 0xC8D0DC, page == PAGE_MODS ? mod_label : page == PAGE_SAVES ? saves_label[i] : page == PAGE_START ? start_label[i] : page == PAGE_NET ? net_label[i] : lobby_label[i]);
             value(i, v, sizeof v);
-            clip(v, 30);
-            int arrows = page == PAGE_START && (i == S_LOAD || i == S_VARIANT) && i == sel;
+            float vx = page == PAGE_MODS ? 32 : 15.5f;
+            clip(v, page == PAGE_MODS ? 12 : page == PAGE_SAVES ? 27 : 30);
+            int arrows = ((page == PAGE_START && (i == S_LOAD || i == S_VARIANT)) || (page == PAGE_SAVES && i == V_IMPORT && n_found > 1)) && i == sel;
             if (arrows) ui_text(r, box_x + 14 * cw, y, k, 0xE0A030, "‹");
-            ui_text(r, box_x + 15.5f * cw, y, k, 0xC8D0DC, v);
+            ui_text(r, box_x + vx * cw, y, k, 0xC8D0DC, v);
             if (arrows) ui_text(r, box_x + (16.5f + ui_columns(v)) * cw, y, k, 0xE0A030, "›");
             continue;
         }
@@ -450,7 +514,7 @@ void menu_draw(SDL_Renderer *r) {
             }
         }
     }
-    const char *help = typing ? "Adresse des Gastgebers tippen · Enter: verbinden · Esc" : page == PAGE_START ? "Pfeile: wählen · Enter: los" : page == PAGE_NET ? (n_games ? "Pfeile: wählen · Enter · Esc: zurück" : "Suche Spiele im eigenen Netz ...")
+    const char *help = typing ? "Adresse des Gastgebers tippen · Enter: verbinden · Esc" : page == PAGE_MODS ? (n_mods ? "Enter: an/aus · weitere ins Fenster ziehen" : "Mod (Ordner oder ZIP) ins Fenster ziehen") : page == PAGE_SAVES ? "ZIP geht auch direkt ins Fenster" : page == PAGE_START ? "Pfeile: wählen · Enter: los" : page == PAGE_NET ? (n_games ? "Pfeile: wählen · Enter · Esc: zurück" : "Suche Spiele im eigenen Netz ...")
         : page == PAGE_LOBBY ? (net_state == NET_HOSTING ? "Mitspieler starten dasselbe Spiel und treten bei." : "Der Gastgeber startet das Spiel.") : capture ? (page != PAGE_PAD ? "Gewünschte Taste drücken · F12 bricht ab" : "Knopf drücken oder Stick bewegen · Esc bricht ab")
         : page == PAGE_WHO ? "Links/rechts: Spieler wählen · Esc: zurück" : page == PAGE_MAIN ? "Pfeile: wählen und ändern · Enter · F12: zurück ins Spiel" : "Enter: neu belegen · Entf: leeren · Esc: zurück";
     const char *line = *note ? note : help;

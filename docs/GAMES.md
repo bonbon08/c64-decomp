@@ -15,8 +15,10 @@ Der Code im Diskettenlaufwerk läuft immer im Interpreter.
 
 ## Startmenü und Weiterlernen
 
+Das gebaute Programm findet sein Spiel im Ordner `medien` daneben, ein Doppelklick genügt. `--basic` startet ohne Spiel.
+
 Das Programm öffnet ein Startmenü, dahinter läuft der Vorspann. Beim Beenden sichert es den Stand; „Weitermachen“ setzt dort fort. Ein neues Spiel
-unter 30 Sekunden überschreibt den alten Stand nicht. `--play` überspringt das Menü.
+unter 30 Sekunden überschreibt den alten Stand nicht. `--play` überspringt das Menü. „Export und Import“ und „Mods“ beschreibt [eine eigene Seite](MODS.md).
 
 Was der Interpreter ausführen musste, merkt sich das Programm und baut es beim nächsten Start ein, sofern `gcc` und Python da sind.
 Abschalten: Einstellungen oder `--no-learn`.

@@ -110,6 +110,7 @@ int pack_load(const char *path) {
     if (!d || n < 12 || memcmp(d, "C6PK", 4)) { free(d); return 0; }
     memcpy(&scale, d + 4, 4); memcpy(&count, d + 8, 4);
     if (scale < 1 || scale > 8) { free(d); return 0; }
+    if (pack_scale) { free(table); table = 0; table_size = n_images = 0; }      /* ein Mod ersetzt das eingebaute Paket */
     for (u32 i = 0; i < count; i++) {
         u64 key; u32 w, h;
         if (at + 16 > n) return 0;

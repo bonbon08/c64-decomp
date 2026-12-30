@@ -17,7 +17,7 @@ from . import explore, media, mos, recomp
 RUNTIME = Path(__file__).parent / "runtime"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "c64decomp"
 SOURCES = ["vic.c", "cia.c", "sid.c", "sound.c", "drive.c", "machine.c", "recomp.c", "script.c", "profile.c", "video.c", "pack.c",
-           "input.c", "menu.c", "net.c", "learn.c", "window.c", "main.c"]
+           "input.c", "menu.c", "net.c", "learn.c", "zip.c", "mods.c", "saves.c", "window.c", "main.c"]
 TRANSLATOR = ["__init__.py", "nachbau.py", "explore.py", "recomp.py", "disasm.py", "mos.py"]     # traegt jedes Programm in sich, siehe nachbau.py
 ROMS = {"basic.rom": ("C64/basic-901226-01.bin", "C64/basic", "c-64-basic.rom"),
         "kernal.rom": ("C64/kernal-901227-03.bin", "C64/kernal", "c-64-kernal.rom"),
@@ -190,11 +190,28 @@ def build(exe: Path, layers: list[recomp.Layer], embed: tuple[dict[str, Path], l
     return tr
 
 
+def remember(disks: list[Path], folder: Path) -> None:
+    """Damit das Programm sein Spiel auch ohne Angabe findet (Doppelklick): Namen in der richtigen Reihenfolge neben dem Programm"""
+    folder.mkdir(parents=True, exist_ok=True)
+    names = []
+    for d in disks:
+        if d.resolve().parent != folder.resolve():
+            data = d.read_bytes()
+            name = f"{hashlib.sha256(data).hexdigest()[:8]}_{d.name}"
+            if not (folder / name).exists():
+                (folder / name).write_bytes(data)
+            names.append(name)
+        else:
+            names.append(d.name)
+    (folder / "liste.txt").write_text("".join(f"{n}\n" for n in names), encoding="utf-8")
+
+
 def port(files: list[Path], out: Path, inputs: list[Path], frames: int, play: bool, roms: Path | None = None, args: list[str] = [], log=print) -> Path:
     """Messlaeufe mit dem Interpreter, danach Uebersetzung. Weitere Aufrufe ergaenzen das Gelernte."""
     learn = out / "learn"
     learn.mkdir(parents=True, exist_ok=True)
     disks = media.unpack_all(files, out / "medien")
+    remember(disks, out / "medien")
     exe = out / files[0].stem.replace(" ", "_")
     build(exe, learned_layers(learn, log))
     base = [str(exe.resolve()), *(str(d.resolve()) for d in disks), *(["--roms", str(roms.resolve())] if roms else []), *args]
@@ -224,12 +241,8 @@ def port(files: list[Path], out: Path, inputs: list[Path], frames: int, play: bo
 
 def disk_id(path: Path) -> str:
     """Kennung wie in der Laufzeit; so heissen auch die Spielstaende."""
-    data = path.read_bytes()
-    if data[:8] != b"GCR-1541" and path.suffix.lower() != ".d64" and len(data) not in (174848, 175531, 196608, 197376):
-        entries = media.read(path)[1]
-        data = entries[0].data if entries else data
     h = 1469598103934665603
-    for b in data:
+    for b in path.read_bytes():
         h = (h ^ b) * 1099511628211 & 0xFFFFFFFFFFFFFFFF
     return f"{h:016x}"
 
