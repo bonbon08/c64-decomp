@@ -7,8 +7,8 @@ name = "c64decomp"
 version = "0.1.0"
 description = "C64-Disketten zerlegen und Spiele vom 6510 nach C uebersetzen"
 readme = "README.md"
-license = "GPL-3.0-or-later"
-license-files = ["LICENSE"]
+license = "GPL-3.0-or-later AND Bitstream-Vera"
+license-files = ["LICENSE", "LICENSES/*.txt"]
 authors = [{ name = "bonbon08" }]
 keywords = ["c64", "6502", "decompiler", "d64"]
 requires-python = ">=3.11"
@@ -16,6 +16,7 @@ dependencies = ["pillow>=10"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+gui = ["PySide6>=6.6"]
 
 [project.scripts]
 c64decomp = "c64decomp.cli:main"
@@ -24,7 +25,7 @@ c64decomp = "c64decomp.cli:main"
 packages = ["c64decomp"]
 
 [tool.setuptools.package-data]
-c64decomp = ["runtime/*.c", "runtime/*.h"]
+c64decomp = ["runtime/*.c", "runtime/*.h", "ghidra/*.java", "profiles/*.txt", "demos/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

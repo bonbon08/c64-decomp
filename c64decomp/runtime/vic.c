@@ -1,7 +1,10 @@
 /* VIC-II 6569 (PAL), Takt fuer Takt nach Christian Bauers Beschreibung des Bausteins */
-#include "c64.h"
+#include "layers.h"
 
 u8 framebuffer[FB_H][FB_W];
+int layers_on;
+u8 layer[FB_H][FB_W], under[FB_H][FB_W], cover[FB_H][FB_W];
+RowInfo rows_info[FB_H];
 #define V m.vic
 #define R m.vic.r
 /* Farbwerte aus gemessenen Helligkeiten und Farbwinkeln (Pepto, Colodore), eigene Rundung */
@@ -51,6 +54,30 @@ static void raster_check(void) {
 static inline int bad_line(void) { return V.den_seen && V.line >= 0x30 && V.line <= 0xF7 && (V.line & 7) == (R[0x11] & 7); }
 
 static u8 scan[LINE_CYCLES * 8];          /* eine ganze Rasterzeile; sichtbar ist der Teil ab Punkt 92 */
+static u8 scan_under[LINE_CYCLES * 8], scan_layer[LINE_CYCLES * 8], scan_cover[LINE_CYCLES * 8];     /* nur mit layers_on */
+static __attribute__((noinline)) void split(int from) {      /* in `scan` steht noch, woher die Farbe kommt */
+    for (int i = from; i < from + 8; i++) {
+        u8 s = scan[i];
+        scan_layer[i] = s == 0x20 ? L_BORDER : s == 0x21 ? L_BACK : s >= 0x25 ? L_SPRITE : 0;
+        scan_under[i] = V.lut[scan_under[i]];
+    }
+}
+static __attribute__((noinline)) void line_sprites(void) {    /* alle Daten dieser Zeile sind geholt */
+    RowInfo *o = &rows_info[V.line - 16];
+    o->rc = V.rc; o->xs = R[0x16] & 7; o->display = V.display;
+    for (int n = 0; n < 8; n++) {
+        SpriteRow *s = &o->s[n];
+        s->on = V.disp >> n & 1;
+        if (!s->on) continue;
+        s->data = V.data[n]; s->x = R[n * 2] | (R[0x10] >> n & 1) << 8; s->row = V.mc[n] / 3 - 1;
+        s->mode = (R[0x1C] >> n & 1) | (R[0x1D] >> n & 1) << 1 | (R[0x17] >> n & 1) << 2 | (R[0x1B] >> n & 1) << 3;
+        s->c[0] = V.lut[0x25]; s->c[1] = V.lut[0x27 + n]; s->c[2] = V.lut[0x26];
+    }
+}
+static __attribute__((noinline)) void line_done(void) {
+    int y = V.line - 16;
+    memcpy(layer[y], scan_layer + 92, FB_W); memcpy(under[y], scan_under + 92, FB_W); memcpy(cover[y], scan_cover + 92, FB_W);
+}
 /* Acht Bildpunkte; x ist die Sprite-Koordinate des ersten */
 static void draw(int pos) {
     int x = pos + 404;
@@ -72,20 +99,23 @@ static void draw(int pos) {
         V.g_next = V.pend_g = V.g = 0;
         V.xs = R[0x16] & 7; V.m11 = m11; V.m16 = V.m16late = m16;
         if (out) memset(out, 0x20, 8);
+        if (UNLIKELY(layers_on) && out) memset(scan_under + pos, 0x21, 8), memset(scan_cover + pos, 0, 8);
         return;
     }
     if (!V.disp && x != 20 && x != 28 && x != 332 && x != 340 && !V.vborder && m11 < 4 && !(m11 && m16) && V.m11 == m11 && V.m16 == m16 && V.m16late == m16) {
         for (int i = 0; i < 8; i++) {         /* haeufigster Fall: Bild ohne Sprites und Moduswechsel */
             if (i == 4) { V.pend_g = V.g_next; V.pend_c = V.gc_next; V.pend_col = V.gcol_next; V.g_next = 0; xs = R[0x16] & 7; }
             if ((x + i & 7) == xs) { V.g = V.pend_g; V.gc = V.pend_c; V.gcol = V.pend_col; V.mcflop = 0; V.pend_g = 0; }
-            u8 color;
+            u8 color, fg = V.g >> 7;
             if (m16 && V.gcol & 8) {
                 if (!V.mcflop) V.mcbits = V.g >> 6;
+                fg = V.mcbits >> 1;
                 color = V.mcbits == 3 ? V.gcol & 7 : 0x21 + V.mcbits;
             } else if (m11) color = V.g & 0x80 ? V.gc >> 4 : V.gc & 15;
             else color = V.g & 0x80 ? V.gcol : bg;
             V.mcflop ^= 1;
             V.g <<= 1;
+            if (UNLIKELY(layers_on) && out) scan_under[pos + i] = color, scan_cover[pos + i] = fg << 4;
             if (out) out[i] = color;
         }
         V.xs = xs;
@@ -124,6 +154,7 @@ static void draw(int pos) {
         case 4: color = fg ? V.gcol : 0x21 + (V.gc >> 6); break;
         default: color = 0;
         }
+        if (UNLIKELY(layers_on) && out) scan_under[pos + i] = color, scan_cover[pos + i] = fg << 4;
         if (V.disp) {
             u8 hit = 0, top = 0, topc = 0;
             for (int n = 0; n < 8; n++) {
@@ -151,6 +182,7 @@ static void draw(int pos) {
                 if (!top) { top = b; topc = pix == 2 ? 0x27 + n : pix == 1 ? 0x25 : 0x26; }
             }
             if (hit) {
+                if (UNLIKELY(layers_on) && out) scan_cover[pos + i] |= __builtin_ctz(hit) + 1;
                 if (hit & hit - 1) { if (!V.coll_ss) irq_set(4); V.coll_ss |= hit; }
                 if (fg) { if (!V.coll_sb) irq_set(2); V.coll_sb |= hit; }
                 if (!(fg && R[0x1B] & top)) color = topc;
@@ -177,8 +209,9 @@ void vic_cycle(void) {
     int pos = (V.cyc - 1) * 8;
     draw(pos);
     /* Farbregister greifen erst am Ausgang, elf Punkte frueher als der naechste Takt */
+    if (UNLIKELY(layers_on) && pos >= 88 && pos < 496) split(pos - 3);
     if (pos >= 88 && pos < 496) for (int i = pos - 3; i < pos + 5; i++) scan[i] = V.lut[scan[i]];
-    if (V.cyc == LINE_CYCLES && V.line >= 16 && V.line < 16 + FB_H) memcpy(framebuffer[V.line - 16], scan + 92, FB_W);
+    if (V.cyc == LINE_CYCLES && V.line >= 16 && V.line < 16 + FB_H) { memcpy(framebuffer[V.line - 16], scan + 92, FB_W); if (UNLIKELY(layers_on)) line_done(); }
     if (UNLIKELY(++V.cyc > LINE_CYCLES)) {
         V.cyc = 1;
         if (++V.line == LINES) { V.line = 0; V.vcbase = 0; m.frame_done = 1; m.brk = 1; m.frame++; }
@@ -189,6 +222,7 @@ void vic_cycle(void) {
     if (UNLIKELY(cyc == 2 && V.line == 0)) raster_check();
     if (UNLIKELY(V.line == 0x30 && R[0x11] & 0x10)) V.den_seen = 1;
     int bad = bad_line();
+    if (UNLIKELY(layers_on) && cyc == 20 && V.line >= 16 && V.line < 16 + FB_H) line_sprites();
 
     switch (cyc) {
     case 14:

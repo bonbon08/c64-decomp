@@ -16,11 +16,17 @@ from . import explore, media, mos, recomp
 
 RUNTIME = Path(__file__).parent / "runtime"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "c64decomp"
-SOURCES = ["vic.c", "cia.c", "sid.c", "sound.c", "drive.c", "machine.c", "recomp.c", "script.c", "video.c", "window.c", "main.c"]
+SOURCES = ["vic.c", "cia.c", "sid.c", "sound.c", "drive.c", "machine.c", "recomp.c", "script.c", "profile.c", "video.c", "pack.c",
+           "input.c", "menu.c", "net.c", "learn.c", "window.c", "main.c"]
+TRANSLATOR = ["__init__.py", "nachbau.py", "explore.py", "recomp.py", "disasm.py", "mos.py"]     # traegt jedes Programm in sich, siehe nachbau.py
 ROMS = {"basic.rom": ("C64/basic-901226-01.bin", "C64/basic", "c-64-basic.rom"),
         "kernal.rom": ("C64/kernal-901227-03.bin", "C64/kernal", "c-64-kernal.rom"),
         "char.rom": ("C64/chargen-901225-01.bin", "C64/chargen", "c-64-chargen.rom"),
         "drive.rom": ("DRIVES/dos1541-325302-01+901229-05.bin", "DRIVES/dos1541", "c-1541.rom")}
+
+
+PROFILES = Path(__file__).parent / "profiles"
+DEMOS = Path(__file__).parent / "demos"
 
 
 class PortError(Exception):
@@ -78,22 +84,28 @@ def compile_all(units: dict[str, str], flags: list[str], jobs: int = 3) -> list[
         return list(pool.map(one, units.items()))
 
 
-def _embed_source(files: dict[str, Path], args: list[str]) -> str:
-    """C-Datei mit eingebauten Dateien (.incbin) und Startoptionen; ohne Angaben leer."""
+def _embed_source(files: dict[str, Path], args: list[str], ids: dict[str, str]) -> str:
+    """C-Datei mit eingebauten Dateien (.incbin), dem Uebersetzer fuers Weiterlernen, Startoptionen und Kennungen."""
     def text(s: str) -> str:
         return '"' + "".join(chr(b) if 32 <= b < 127 and b not in b'"\\\\?' else f"\\{b:03o}" for b in s.encode()) + '"'
 
-    out, rows = ['#include "c64.h"'], []
-    for i, (name, path) in enumerate(files.items()):
-        real = str(path.resolve())
-        if any(c in real for c in '"\\\n'):
-            raise PortError(f"Pfad mit Sonderzeichen: {real}")
-        out.append(f"/* {hashlib.sha256(path.read_bytes()).hexdigest()} */")   # Inhalt gehoert zum Cache-Schluessel
-        asm = f'.section .rodata\n.balign 16\nres{i}:\n.incbin "{real}"\nres{i}_end:\n.byte 0\n.previous\n'
-        out.append(f"__asm__({text(asm)}); extern const u8 res{i}[], res{i}_end[];")
-        rows.append(f"{{{text(name)}, res{i}, res{i}_end}}, ")
-    out.append(f"const Embedded embedded[] = {{{''.join(rows)}{{0, 0, 0}}}};")
+    out = ['#include "recomp.h"']
+
+    def table(kind: str, items: dict[str, Path]) -> None:
+        rows = []
+        for i, (name, path) in enumerate(items.items()):
+            real = str(path.resolve())
+            if any(c in real for c in '"\\\n'):
+                raise PortError(f"Pfad mit Sonderzeichen: {real}")
+            out.append(f"/* {hashlib.sha256(path.read_bytes()).hexdigest()} */")   # Inhalt gehoert zum Cache-Schluessel
+            asm = f'.section .rodata\n.balign 16\n{kind}{i}:\n.incbin "{real}"\n{kind}{i}_end:\n.byte 0\n.previous\n'
+            out.append(f"__asm__({text(asm)}); extern const u8 {kind}{i}[], {kind}{i}_end[];")
+            rows.append(f"{{{text(name)}, {kind}{i}, {kind}{i}_end}}, ")
+        out.append(f"const Embedded {kind}[] = {{{''.join(rows)}{{0, 0, 0}}}};")
+    table("embedded", files)
+    table("tools", {f"c64decomp/{n}": RUNTIME.parent / n for n in TRANSLATOR} | {n: RUNTIME / n for n in ("translated.h", "cpu.h", "c64.h", "recomp.h")})
     out.append(f"const char *const embedded_args[] = {{{''.join(text(a) + ', ' for a in args)}0}};")
+    out += [f"const unsigned long long {name} = 0x{value}ull;" for name, value in ids.items()]
     return "\n".join(out) + "\n"
 
 
@@ -147,7 +159,7 @@ def learned_layers(folder: Path, log=print) -> list[recomp.Layer]:
     return layers
 
 
-def build(exe: Path, layers: list[recomp.Layer], embed: str | None = None, sdl_config: Path | None = None) -> recomp.Translator:
+def build(exe: Path, layers: list[recomp.Layer], embed: tuple[dict[str, Path], list[str]] | None = None, sdl_config: Path | None = None) -> recomp.Translator:
     tr = recomp.Translator()
     for lay in layers:
         tr.add(lay)
@@ -156,7 +168,10 @@ def build(exe: Path, layers: list[recomp.Layer], embed: str | None = None, sdl_c
     units = {n: (RUNTIME / n).read_text() for n in SOURCES}
     code = tr.units()
     units |= code
-    units["embed.c"] = embed or _embed_source({}, [])
+    common = "".join(p.read_text() for p in sorted(RUNTIME.glob("*.[ch]"))) + mos.interpreter_cases()
+    ids = {"runtime_id": hashlib.sha256(common.encode()).hexdigest()[:16],
+           "build_id": hashlib.sha256("\0".join([*code.values(), *((RUNTIME / h).read_text() for h in ("translated.h", "cpu.h", "c64.h", "recomp.h"))]).encode()).hexdigest()[:16]}
+    units["embed.c"] = _embed_source(*(embed or ({}, [])), ids)
     exe.parent.mkdir(parents=True, exist_ok=True)
     if embed is None and tr.chunks:
         src = exe.parent / "src"
@@ -167,8 +182,8 @@ def build(exe: Path, layers: list[recomp.Layer], embed: str | None = None, sdl_c
             (src / name).write_text(text)
     objs = compile_all(units, [f for f in sdl if f[:2] in ("-I", "-D")])
     tmp = exe.with_name(f".{exe.name}.{os.getpid()}")       # ein laufendes Spiel nicht ueberschreiben
-    r = subprocess.run([_tool("gcc", "clang"), *(["-s"] if embed else []), "-o", str(tmp), *map(str, objs),
-                        *[f for f in sdl if f[:2] not in ("-I", "-D")], "-lm", "-lpthread"], capture_output=True, text=True)
+    r = subprocess.run([_tool("gcc", "clang"), *(["-s"] if embed else []), "-rdynamic", "-o", str(tmp), *map(str, objs),
+                        *[f for f in sdl if f[:2] not in ("-I", "-D")], "-lm", "-lpthread", "-ldl"], capture_output=True, text=True)
     if r.returncode:
         raise PortError(r.stderr[-3000:])
     tmp.replace(exe)
@@ -207,13 +222,67 @@ def port(files: list[Path], out: Path, inputs: list[Path], frames: int, play: bo
     return exe
 
 
-def bundle(files: list[Path], learned: Path, exe: Path, roms: Path | None, args: list[str], log=print) -> Path:
-    """Eine einzige Programmdatei mit Diskette, ROMs, Startoptionen und SDL."""
+def disk_id(path: Path) -> str:
+    """Kennung wie in der Laufzeit; so heissen auch die Spielstaende."""
+    data = path.read_bytes()
+    if data[:8] != b"GCR-1541" and path.suffix.lower() != ".d64" and len(data) not in (174848, 175531, 196608, 197376):
+        entries = media.read(path)[1]
+        data = entries[0].data if entries else data
+    h = 1469598103934665603
+    for b in data:
+        h = (h ^ b) * 1099511628211 & 0xFFFFFFFFFFFFFFFF
+    return f"{h:016x}"
+
+
+def profile_for(disk: Path) -> Path | None:
+    """Mitgeliefertes Profil, das dieses Medium nennt (Zeilen "id KENNUNG")"""
+    profiles = {p: [z.split()[1] for z in p.read_text(encoding="utf-8").splitlines() if z.startswith("id ")] for p in sorted(PROFILES.glob("*.txt"))}
+    want = disk_id(disk) if any(profiles.values()) else ""
+    return next((p for p, ids in profiles.items() if want in ids), None)
+
+
+def demo_for(disk: Path, profile: Path | None) -> tuple[Path, int] | None:
+    """Eingabeskript der Vorfuehrung hinter dem Startmenue und das Bild, ab dem sie laeuft ("N start")"""
+    if not any(DEMOS.glob("*.txt")):
+        return None
+    for name in (disk_id(disk), profile.stem if profile else ""):
+        p = DEMOS / f"{name}.txt"
+        if name and p.is_file():
+            start = [int(z.split()[0]) for z in p.read_text().splitlines() if z.split()[1:] == ["start"]]
+            return p, start[0] if start else 0
+    return None
+
+
+def bundle(files: list[Path], learned: Path, exe: Path, roms: Path | None, args: list[str], profile: Path | None = None, pack: Path | None = None,
+           demo: Path | None = None, log=print) -> Path:
+    """Eine einzige Programmdatei mit Diskette, ROMs, Profil, Grafikpaket, Vorfuehrung, Startoptionen und SDL."""
     if not list((learned / "learn").glob("*.txt")):
         raise PortError(f"{learned}/learn enthaelt keine Messlaeufe; zuerst 'c64decomp port' ausfuehren")
     disks = media.unpack_all(files, learned / "medien")
     inside = {f"@/{i}_{d.name}": d for i, d in enumerate(disks, 1)}
-    opts = [*inside, "--roms", "@/roms", *args]
+    opts = [*inside, "--roms", "@/roms"]
     inside |= {f"@/roms/{n}": p for n, p in find_roms(roms).items()}
-    build(exe, learned_layers(learned / "learn", log), _embed_source(inside, opts), static_sdl(log))
+    profile = profile or profile_for(disks[0])
+    for option, path in (("--profile", profile), ("--pack", pack)):
+        if path:
+            inside[f"@/{option[2:]}"] = path
+            opts += [option, f"@/{option[2:]}"]
+    layers, sdl = learned_layers(learned / "learn", log), static_sdl(log)
+    show = (demo, next((int(z.split()[0]) for z in demo.read_text().splitlines() if z.split()[1:] == ["start"]), 0)) if demo else demo_for(disks[0], profile)
+    build(exe, layers, (inside, [*opts, *args]), sdl)
+    if show:
+        script, start = show
+        inside["@/demo/eingabe.txt"] = script
+        opts += ["--demo-input", "@/demo/eingabe.txt"]
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "anfang.state"
+            if start:
+                log(f"Vorfuehrung: spiele bis Bild {start}")
+                r = subprocess.run([str(exe.resolve()), "--frames", str(start), "--input", str(script.resolve()), "--save-state", str(state)], capture_output=True, text=True,
+                                   env={**os.environ, "XDG_DATA_HOME": tmp})
+                if r.returncode or not state.is_file():
+                    raise PortError(f"Vorfuehrung: {(r.stdout + r.stderr)[-500:]}")
+                inside["@/demo/anfang.state"] = state
+                opts += ["--demo-state", "@/demo/anfang.state"]
+            build(exe, layers, (inside, [*opts, *args]), sdl)
     return exe

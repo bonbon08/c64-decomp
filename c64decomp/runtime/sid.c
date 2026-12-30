@@ -150,7 +150,10 @@ int sid_silent(void) {
 u8 sid_read(u8 r) {
     r &= 31;
     sid_run();
-    if (r == 0x19 || r == 0x1A) return 0xFF;
+    if (r == 0x19 || r == 0x1A) {               /* PA6 schaltet die Drehregler von Port 1 durch */
+        if (!mouse_on || (m.cia1.pra & m.cia1.ddra & 0xC0) != 0x40) return 0xFF;
+        return 0x40 + ((r == 0x19 ? mouse_x : mouse_y) & 0x7F);
+    }
     if (r == 0x1B) return wave(2) >> 4;
     if (r == 0x1C) return S.v[2].env;
     return m.clk - S.last_clk < 7000 ? S.last : 0;

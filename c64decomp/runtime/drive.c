@@ -5,12 +5,13 @@
 #include "mos_cycles.h"
 #define D m.drv
 enum { TRACKS = 84, TRACK_MAX = 7928 };
-typedef struct { char name[256], save[1200]; u8 *image; size_t size; int is_g64, sectors; u64 id; } Disk;
+typedef struct { char name[256], save[1200]; u8 *image, *orig; size_t size; int is_g64, sectors; u64 id; } Disk;
 static Disk disks[16];
 static int n_disks, current = -1;
 static u8 track[TRACKS][TRACK_MAX];
 static int track_len[TRACKS];
 static u8 dirty[TRACKS];
+static int borrowed;                        /* Vorfuehrung und Netzwerkspiel: nichts auf die Platte schreiben */
 
 static const u8 per_track[43] = {0, 21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21, 19,19,19,19,19,19,19, 18,18,18,18,18,18, 17,17,17,17,17, 17,17,17,17,17,17,17};
 static const u8 gcr[16] = {10, 11, 18, 19, 14, 15, 22, 23, 9, 25, 26, 27, 13, 29, 30, 21};
@@ -108,13 +109,19 @@ void disk_flush(void) {
     Disk *k = &disks[current];
     int changed = 0;
     for (int h = 0; h < TRACKS; h++) if (dirty[h]) { dirty[h] = 0; if (!k->is_g64) changed |= decode_track(k, h); }
-    if (!changed || !k->save[0]) return;
+    if (!changed || !k->save[0] || borrowed) return;
     char tmp[1210];
     snprintf(tmp, sizeof tmp, "%s.neu", k->save);
     FILE *f = fopen(tmp, "wb");
     if (!f) { perror(tmp); return; }
     int ok = fwrite(k->image, 1, k->size, f) == k->size;
     if (fclose(f) || !ok || rename(tmp, k->save)) perror(k->save);
+}
+static void own_copy(Disk *k) {
+    size_t n;
+    u8 *own = k->save[0] ? res_read(k->save, &n) : 0;
+    if (own && n == k->size) memcpy(k->image, own, n);
+    free(own);
 }
 int disk_add(const char *path) {
     if (n_disks == 16) return 0;
@@ -126,16 +133,27 @@ int disk_add(const char *path) {
         k->sectors = k->size >= 196608 ? 768 : 683;
     }
     k->id = fnv(k->image, k->size, FNV);
+    k->orig = malloc(k->size);
+    memcpy(k->orig, k->image, k->size);
     const char *base = strrchr(path, '/');
     snprintf(k->name, sizeof k->name, "%s", base ? base + 1 : path);
     if (data_dir() && !k->is_g64) {
         snprintf(k->save, sizeof k->save, "%s/%016llx.d64", data_dir(), (unsigned long long)k->id);
-        size_t n;
-        u8 *own = res_read(k->save, &n);
-        if (own && n == k->size) { free(k->image); k->image = own; } else free(own);
+        own_copy(k);
     }
     return ++n_disks;
 }
+void disks_fresh(int original) {
+    disk_flush();
+    borrowed = original;
+    for (int i = 0; i < n_disks; i++) {
+        memcpy(disks[i].image, disks[i].orig, disks[i].size);
+        if (!original) own_copy(&disks[i]);
+    }
+    memset(dirty, 0, sizeof dirty);
+    current = -1;                               /* disk_insert liest die Spuren neu */
+}
+void disk_adopt(void) { if (current >= 0 && !disks[current].is_g64) for (int h = 0; h < TRACKS; h++) decode_track(&disks[current], h); }
 int disk_insert(int i) {
     if (i < 0 || i >= n_disks) return 0;
     disk_flush();
@@ -149,7 +167,12 @@ int disk_insert(int i) {
 int disk_count(void) { return n_disks; }
 int disk_current(void) { return current; }
 const char *disk_name(int i) { return i >= 0 && i < n_disks ? disks[i].name : ""; }
-u64 disk_id(void) { return n_disks ? disks[0].id : 0; }
+u64 disk_id(void) { return n_disks ? disks[0].id : tape_id(); }
+u64 media_id(void) {
+    u64 h = fnv(&(u64){tape_id()}, 8, FNV);
+    for (int i = 0; i < n_disks; i++) h = fnv(&disks[i].id, 8, h);
+    return h;
+}
 void tracks_state(FILE *f, int save) {
     int now = current;
     if (save) { fwrite(&current, sizeof current, 1, f); fwrite(track, sizeof track, 1, f); fwrite(track_len, sizeof track_len, 1, f); return; }

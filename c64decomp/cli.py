@@ -4,12 +4,13 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from . import disasm, gfx, media, port, sound
+from . import decompile, disasm, flux, gfx, media, pack, port, sound, viewer
 
 
 def _safe(name: str) -> str:
@@ -102,6 +103,7 @@ def cmd_port(a) -> None:
 
 def cmd_snapshot(a) -> None:
     """Laesst das Spiel laufen und legt Speicher, Bild und Listing des entpackten Zustands ab."""
+    ghidra = decompile.find_ghidra(a.ghidra) if a.c else None
     a.o.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as t:
         exe = Path(t) / "c64"
@@ -125,7 +127,48 @@ def cmd_snapshot(a) -> None:
         starts = [x for x, forms in ran.items() if x < 0xFFFD and mem[x:x + 3] in forms]
         (a.o / "code.asm").write_text(disasm.listing(mem, 0x0200, 0x10000, starts))
     gfx.sheets(mem, a.o / "grafik")
+    if ghidra:
+        print(decompile.decompile(mem, [x for x in starts if x < 0xD000], 0x0200, 0xD000, a.o / "code.c", a.medien[0].name, ghidra) + " in code.c")
     print(f"{a.o}: speicher.bin, code.asm ({len(starts)} gelaufene Befehle), bild.png, grafik/")
+
+
+def cmd_decompile(a) -> None:
+    mem, low, high = _memory(a.datei)
+    starts = [_number(s) for s in a.start] or [s if (s := disasm.basic_sys(mem)) is not None else low]
+    print(decompile.decompile(mem, starts, low, high, a.o, a.datei.name, decompile.find_ghidra(a.ghidra)) + f" in {a.o}")
+
+
+def cmd_view(a) -> None:
+    mem, low, high = _memory(a.datei)
+    a.o.write_text(viewer.build(mem, a.datei.name, low), encoding="utf-8")
+    print(f"{a.o}: im Browser oeffnen")
+
+
+def cmd_flux(a) -> None:
+    data = flux.convert(a.datei.read_bytes())
+    a.o.write_bytes(data)
+    print(f"{a.o}: {sum(1 for i in range(84) if data[12 + 4 * i:16 + 4 * i] != bytes(4))} Spuren")
+
+
+def cmd_pack(a) -> None:
+    if a.auto:
+        n, scale = pack.automatic(a.mitschriften, a.o)
+    elif a.hd:
+        n, scale = pack.build(a.orig or a.hd.parent / "orig", a.hd, a.o)
+    else:
+        n = pack.extract(a.mitschriften, a.o / "orig")
+        pack.upscale(a.o / "orig", a.o / "hd")
+        print(f"{n} Grafiken in {a.o / 'orig'}, vergroesserte Fassungen zum Bearbeiten in {a.o / 'hd'}")
+        return
+    print(f"{a.o}: {n} Grafiken, {scale}fach")
+
+
+def cmd_gui(a) -> None:
+    try:
+        from . import gui
+    except ImportError as e:
+        raise port.PortError(str(e)) from e
+    raise SystemExit(gui.main(a.medien, a.ordner))
 
 
 def cmd_sound(a) -> None:
@@ -133,7 +176,7 @@ def cmd_sound(a) -> None:
 
 
 def cmd_bundle(a) -> None:
-    exe = port.bundle(a.medien, a.learned, a.o, a.roms, a.optionen)
+    exe = port.bundle(a.medien, a.learned, a.o, a.roms, [*shlex.split(a.options), *a.optionen], a.profile, a.pack, a.demo)
     print(f"{exe}: {exe.stat().st_size / 1e6:.1f} MB. Enthaelt Spiel und ROMs, nicht weitergeben.")
 
 
@@ -168,6 +211,27 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--frames", type=int, default=1500, help="50 Bilder sind eine Sekunde")
     p.add_argument("--input", type=Path)
     p.add_argument("--roms", type=Path)
+    p.add_argument("--c", action="store_true", help="auch Pseudo-C mit Ghidra")
+    p.add_argument("--ghidra", type=Path, help="Ghidra-Ordner")
+    p = add("decompile", cmd_decompile, "Pseudo-C mit Ghidra", False)
+    p.add_argument("--start", action="append", default=[], help="Einsprung, etwa $0810; mehrfach moeglich")
+    p.add_argument("-o", type=Path, required=True)
+    p.add_argument("--ghidra", type=Path, help="Ghidra-Ordner")
+    p = add("view", cmd_view, "HTML-Seite zum Suchen von Grafik im Speicher", False)
+    p.add_argument("-o", type=Path, required=True)
+    p = add("flux", cmd_flux, "Rohabtastung (.scp) in G64 umwandeln", False)
+    p.add_argument("-o", type=Path, required=True)
+    p = sub.add_parser("pack", help="Grafikpaket aus einer Mitschrift (--dump-gfx) bauen")
+    p.set_defaults(run=cmd_pack)
+    p.add_argument("mitschriften", nargs="*", type=Path)
+    p.add_argument("-o", type=Path, required=True, help="Ordner fuer die Bilder, mit --auto oder --hd die Paketdatei")
+    p.add_argument("--auto", action="store_true", help="automatisch vergroessern und gleich packen")
+    p.add_argument("--hd", type=Path, help="Ordner mit bearbeiteten Bildern packen")
+    p.add_argument("--orig", type=Path, help="Ordner der Originale (sonst neben --hd)")
+    p = sub.add_parser("gui", help="grafische Oberflaeche")
+    p.set_defaults(run=cmd_gui)
+    p.add_argument("--ordner", type=Path, help="Projektordner, sonst der zuletzt benutzte")
+    p.add_argument("medien", nargs="*", type=Path)
     p = add("sound", cmd_sound, "Musik und Klaenge als SID, WAV und MIDI")
     p.add_argument("-o", type=Path, required=True)
     p.add_argument("--play", action="store_true", help="selbst spielen; alles Gehoerte wird ausgegeben")
@@ -187,11 +251,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--learned", type=Path, required=True, help="Ordner von 'port'")
     p.add_argument("-o", type=Path, required=True)
     p.add_argument("--roms", type=Path)
+    p.add_argument("--profile", type=Path, help="sonst das mitgelieferte, wenn es eins gibt")
+    p.add_argument("--pack", type=Path, help="Grafikpaket")
+    p.add_argument("--demo", type=Path, help="Eingabeskript fuer die Vorfuehrung hinter dem Startmenue")
+    p.add_argument("--options", default="", help="Startoptionen in einem Wort, etwa --options='--hd 4 --aa 8'")
     p.add_argument("--optionen", nargs=argparse.REMAINDER, default=[], help="Startoptionen fuer das Programm (als Letztes)")
     a = ap.parse_args(argv)
     try:
         a.run(a)
-    except (media.MediaError, port.PortError, OSError, ValueError) as e:
+    except (media.MediaError, port.PortError, decompile.GhidraError, flux.FluxError, pack.PackError, OSError, ValueError) as e:
         print(f"Fehler: {e}", file=sys.stderr)
         return 1
     except BrokenPipeError:

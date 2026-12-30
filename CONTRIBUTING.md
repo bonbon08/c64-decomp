@@ -4,7 +4,7 @@
 erzeugtes C hochladen**, das ist fremdes Material. Beiträge stehen unter GPL-3.0-or-later. Vor einem Pull Request:
 
 ```sh
-.venv/bin/pip install -e '.[dev]'
+.venv/bin/pip install -e '.[dev,gui]'
 .venv/bin/python -m pytest
 ```
 

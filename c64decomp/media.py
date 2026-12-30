@@ -6,9 +6,11 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import flux
+
 SECTORS = [0] + [21] * 17 + [19] * 7 + [18] * 6 + [17] * 12
 KINDS = ("del", "seq", "prg", "usr", "rel")
-ENDINGS = (".d64", ".g64", ".t64", ".prg")
+ENDINGS = (".d64", ".g64", ".t64", ".prg", ".scp")
 
 
 class MediaError(Exception):
@@ -103,6 +105,16 @@ def read(path: Path) -> tuple[str, list[Entry]]:
     return read_d64(data)
 
 
+def _flux(data: bytes, name: str, folder: Path) -> Path:
+    """Rohabtastung als G64 ablegen"""
+    to = folder / f"{hashlib.sha256(data).hexdigest()[:8]}_{name}.g64"
+    if not to.exists():
+        g64 = flux.convert(data)
+        folder.mkdir(parents=True, exist_ok=True)
+        to.write_bytes(g64)
+    return to
+
+
 def unpack_all(files: list[Path], folder: Path) -> list[Path]:
     """Loest .rp9 und .zip auf; einfache Abbilder bleiben, wo sie sind."""
     out: list[Path] = []
@@ -110,16 +122,19 @@ def unpack_all(files: list[Path], folder: Path) -> list[Path]:
         if not p.is_file():
             raise MediaError(f"{p} fehlt")
         if not zipfile.is_zipfile(p):
-            out.append(p)
+            out.append(_flux(p.read_bytes(), p.stem, folder) if p.suffix.lower() == ".scp" else p)
             continue
         with zipfile.ZipFile(p) as z:
             names = sorted(n for n in z.namelist() if n.lower().endswith(ENDINGS))
             if not names:
                 raise MediaError(f"{p.name} enthaelt keine C64-Datentraeger")
             for n in names:
-                if z.getinfo(n).file_size > 1 << 21:
+                if z.getinfo(n).file_size > (1 << 26 if n.lower().endswith(".scp") else 1 << 21):
                     raise MediaError(f"{n} ist zu gross")
                 data = z.read(n)
+                if n.lower().endswith(".scp"):
+                    out.append(_flux(data, Path(n).stem, folder))
+                    continue
                 to = folder / f"{hashlib.sha256(data).hexdigest()[:8]}_{Path(n).name}"
                 folder.mkdir(parents=True, exist_ok=True)
                 if not to.exists():

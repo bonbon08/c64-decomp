@@ -3,12 +3,18 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <strings.h>
+#include <time.h>
 #include <sys/stat.h>
 #include "bus.h"
 #include "recomp.h"
+#include "learn.h"
+#include "net.h"
+#include "profile.h"
+#include "video.h"
 int window_main(const char *title);
-int video_scale(u32 **out, int *w, int *h);
-extern int hd, smooth, crt, auto_warp;
+int start_menu, keep_learning;
+const char *demo_state, *demo_input, *ui_script;
+extern int fire_rate;
 extern const char *auto_name;
 extern u32 *interp_count;
 
@@ -44,6 +50,36 @@ static void wav_head(FILE *f, u32 bytes) {
     u32 h[11] = {0x46464952, 36 + bytes, 0x45564157, 0x20746D66, 16, 1 | 1 << 16, RATE, RATE * 2, 2 | 16 << 16, 0x61746164, bytes};
     rewind(f); fwrite(h, 44, 1, f);
 }
+/* Ohne Fenster im Netz spielen, zum Pruefen: Eingabeskript wirkt als eigener Joystick */
+static int net_run(int guests, const char *join, u32 frames) {
+    struct timespec nap = {0, 1000000};
+    if (!(join ? net_join(join) : net_host())) { fprintf(stderr, "Netz: %s\n", net_message()); return 1; }
+    for (u32 wait = 0; net_state != NET_PLAYING; wait++) {
+        net_poll();
+        const char *s = net_message();
+        if (net_state == NET_OFF || wait > 60000) { fprintf(stderr, "Netz: %s\n", s ? s : "niemand da"); return 1; }
+        if (net_state == NET_HOSTING && net_players() > guests) net_start((NetRules){.port = 2, .warp = auto_warp});
+        nanosleep(&nap, 0);
+    }
+    u32 last = ~0u, steps = 0;                  /* nach einem Abgleich zaehlt net_frame wieder ab 0 */
+    for (u32 idle = 0; net_frame() < frames && idle < 20000; ) {
+        net_poll();
+        if (net_state != NET_PLAYING) { const char *s = net_message(); fprintf(stderr, "Netz: %s\n", s ? s : "Ende"); return 1; }
+        if (net_frame() != last) { u8 old[2] = {m.joy[0], m.joy[1]}, keys[8]; memcpy(keys, m.keys, 8); m.joy[0] = m.joy[1] = 0; script_step(steps++);
+            static u8 stick;
+            if (script_hit) stick = m.joy[0] | m.joy[1];
+            for (int k = 0; k < 64; k++) if ((m.keys[k >> 3] ^ keys[k >> 3]) >> (k & 7) & 1) net_key(k, m.keys[k >> 3] >> (k & 7) & 1);
+            memcpy(m.keys, keys, 8); m.joy[0] = old[0]; m.joy[1] = old[1];
+            net_stick(stick, 0); last = net_frame(); }
+        if (net_advance()) { static i16 drop[4096]; idle = 0; audio_take(drop, 4096); } else { idle++; nanosleep(&nap, 0); }
+    }
+    printf("Netz: Platz %d von %d, Bild %u, Verzoegerung %d, Abgleiche %d, Speicher %016llx\n", net_seat, net_players(), net_frame(), net_delay(), net_resyncs,
+           (unsigned long long)fnv(m.ram, 65536, fnv(&m.clk, 8, FNV)));
+    fflush(stdout);
+    for (int i = 0; i < 500 && net_state == NET_PLAYING; i++) { net_poll(); nanosleep(&nap, 0); }        /* die anderen brauchen die letzten Bilder noch */
+    net_leave();
+    return 0;
+}
 static int has_ending(const char *p, const char *e) { size_t a = strlen(p), b = strlen(e); return a > b && !strcasecmp(p + a - b, e); }
 
 int main(int argc, char **given) {
@@ -58,7 +94,8 @@ int main(int argc, char **given) {
     const char *roms = 0, *shots = 0, *learn = 0, *wav = 0, *dump = 0, *from = 0, *to = 0, *media[17];
     int snaps = 0;
     char **call = 0, **render = 0;
-    int n_media = 0, no_drive = 0;
+    const char *join = 0, *dump_gfx = 0;
+    int n_media = 0, no_drive = 0, play = 0, no_learn = 0, guests = 0, scripted = 0;
     for (int i = 1; i < argc; i++) {
 #define ARG(x) (!strcmp(argv[i], x) && i + 1 < argc)
         if (ARG("--frames")) frames = atoi(argv[++i]);
@@ -66,7 +103,7 @@ int main(int argc, char **given) {
         else if (ARG("--shots")) shots = argv[++i];
         else if (ARG("--every")) every = atoi(argv[++i]);
         else if (ARG("--hash")) hash_every = atoi(argv[++i]);
-        else if (ARG("--input")) { if (!script_load(argv[++i])) { perror(argv[i]); return 1; } }
+        else if (ARG("--input")) { scripted = 1; if (!script_load(argv[++i])) { perror(argv[i]); return 1; } }
         else if (ARG("--learn")) learn = argv[++i];
         else if (ARG("--wav")) wav = argv[++i];
         else if (ARG("--sound-log")) { if (!sound_log(argv[++i])) { perror(argv[i]); return 1; } }
@@ -81,7 +118,23 @@ int main(int argc, char **given) {
         else if (ARG("--hd")) hd = atoi(argv[++i]);
         else if (ARG("--sid")) sid_8580 = !strcmp(argv[++i], "8580");
         else if (ARG("--palette")) { int p = atoi(argv[++i]); if (p >= 1 && p <= n_palettes) palette = palettes[p - 1]; }
-        else if (!strcmp(argv[i], "--smooth")) smooth = 1;
+        else if (!strcmp(argv[i], "--smooth")) smooth = 4;
+        else if (ARG("--aa")) { smooth = atoi(argv[++i]); if (smooth < 0 || smooth > 16 || smooth & (smooth - 1) || smooth == 1) { fprintf(stderr, "--aa: 0, 2, 4, 8 oder 16\n"); return 2; } }
+        else if (!strcmp(argv[i], "--blend")) blend = 1;
+        else if (ARG("--autofire")) fire_rate = atoi(argv[++i]);
+        else if (ARG("--profile")) { if (!profile_load(argv[++i])) { fprintf(stderr, "Profil %s nicht lesbar\n", argv[i]); return 1; } }
+        else if (ARG("--pack")) { if (!pack_load(argv[++i])) { fprintf(stderr, "Grafikpaket %s nicht lesbar\n", argv[i]); return 1; } }
+        else if (ARG("--dump-gfx")) pack_dump(dump_gfx = argv[++i]);
+        else if (ARG("--demo-state")) demo_state = argv[++i];
+        else if (ARG("--demo-input")) demo_input = argv[++i];
+        else if (ARG("--keys")) ui_script = argv[++i];
+        else if (ARG("--net-host")) guests = atoi(argv[++i]);
+        else if (ARG("--net-join")) join = argv[++i];
+        else if (ARG("--net-port")) net_port = atoi(argv[++i]);
+        else if (ARG("--verify")) { extern int verify_every; verify_every = atoi(argv[++i]); }
+        else if (!strcmp(argv[i], "--play")) play = 1;
+        else if (!strcmp(argv[i], "--no-learn")) no_learn = 1;
+        else if (!strcmp(argv[i], "--keep-learning")) keep_learning = 1;
         else if (!strcmp(argv[i], "--crt")) crt = 1;
         else if (!strcmp(argv[i], "--interp")) use_translated = 0;
         else if (!strcmp(argv[i], "--no-warp")) auto_warp = 0;
@@ -111,13 +164,24 @@ int main(int argc, char **given) {
     }
     m.autostart = n_media > 0;
     if (learn) trace_start();
+    if (keep_learning && frames && disk_id()) {        /* ohne Fenster, zum Pruefen */
+        char text[300] = "";
+        if (learn_needed() && learn_build()) { while (learn_poll(text, sizeof text)) nanosleep(&(struct timespec){0, 10000000}, 0); printf("Gelerntes: %s\n", text); }
+        learn_load();
+        learn_begin();
+    }
+    if ((smooth || crt || blend) && hd < 2) hd = 4;
+    if (guests || join) { audio_on = 0; if (!frames) { fprintf(stderr, "--net-host und --net-join brauchen --frames; im Fenster geht es ueber das Startmenue\n"); return 2; } return net_run(guests, join, frames); }
     if (from && !state_load(from)) { fprintf(stderr, "Speicherstand %s passt nicht\n", from); return 1; }
     audio_on = !frames || wav;
     if (!frames) {
+        start_menu = !(play || learn || from || scripted || dump_gfx || calls_on || recording());
+        keep_learning = !no_learn && !learn && use_translated && !calls_on;
         int r = window_main(n_media ? disk_count() ? disk_name(0) : media[0] : "C64");
         if (learn && !trace_save(learn)) { perror(learn); return 1; }
         disk_flush();
         script_record_end(m.frame);
+        if (!pack_dump_save()) { perror(dump_gfx); return 1; }
         return r || !sound_done();
     }
     FILE *w = 0;
@@ -126,7 +190,12 @@ int main(int argc, char **given) {
     u32 start = m.frame;
     while (m.frame - start < frames) {
         script_step(m.frame);
+        profile_frame();
+        u8 own[2] = {m.joy[0], m.joy[1]};
+        m.joy[0] |= auto_joy[0]; m.joy[1] |= auto_joy[1];
         run_frame();
+        m.joy[0] = own[0]; m.joy[1] = own[1];
+        pack_collect();
         if (snaps && !snaps_left) break;
         static i16 buf[4096];
         int got;
@@ -148,10 +217,13 @@ int main(int argc, char **given) {
     if (w) { wav_head(w, bytes); fclose(w); }
     if (dump) { FILE *f = fopen(dump, "wb"); if (!f || fwrite(m.ram, 65536, 1, f) != 1) { perror(dump); return 1; } fclose(f); }
     if (learn && !trace_save(learn)) { perror(learn); return 1; }
+    if (keep_learning) learn_save();
+    if (!pack_dump_save()) { perror(dump_gfx); return 1; }
     if (to && !state_save(to)) { perror(to); return 1; }
     disk_flush();
     if (!sound_done()) { perror("--sound-log"); return 1; }
+    int verify_result(void), same = verify_result();
     if (n_interp + n_native) printf("%u Bilder, PC %04x%s, Interpreter %llu Befehle, uebersetzt %llu Aufrufe, Spur %d\n", m.frame, m.cpu.pc, m.cpu.jammed ? " (JAM)" : "",
            (unsigned long long)n_interp, (unsigned long long)n_native, m.drv.half / 2 + 1);
-    return 0;
+    return !same;
 }

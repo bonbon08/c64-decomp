@@ -92,6 +92,10 @@ u8 cia_read(Cia *c, int n, u8 r) {
         { u8 low = drive_lines(); return v | (low & 1 ? 0 : 0x40) | (low & 2 ? 0 : 0x80); }
     case 1:
         v = n == 1 ? key_ports(1) : c->prb | ~c->ddrb;
+        if (n == 2 && joy_adapter) {              /* PB7 waehlt: Spieler 3 an PB0-4 oder Spieler 4 an PB0-3 und PB5 */
+            u8 a = joy_more[0], b = joy_more[1];
+            v &= ~(v & 0x80 ? (a & 31) | (b & 16) << 1 : (b & 15) | (a & 16) | (b & 16) << 1);
+        }
         return port_b_timer(c, v);
     case 2: return c->ddra;
     case 3: return c->ddrb;

@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 /* Speicher, ROMs, Selbststart, Band- und Programmdateien, Speicherstaende */
 #include <stdlib.h>
 #include <unistd.h>
@@ -9,7 +10,8 @@ Machine m;
 u8 rom_basic[8192], rom_kernal[8192], rom_char[4096], rom_drive[16384];
 u8 codemap[65536 + 4];
 u8 *map_read[16], map_rom[16];
-int warp;
+u8 joy_more[2], joy_adapter, mouse_on, mouse_x, mouse_y;
+int auto_warp = 1;
 
 u64 fnv(const void *p, size_t n, u64 h) {
     for (const u8 *b = p; n--; b++) h = (h ^ *b) * 1099511628211ull;
@@ -109,11 +111,14 @@ void machine_reset(void) {
 typedef struct { char name[17]; u8 *data; u32 len; u16 start; } TapeFile;
 static TapeFile tape[64];
 static int n_tape, tape_at;
+static u64 tape_hash;
 int tape_present(void) { return n_tape; }
+u64 tape_id(void) { return tape_hash; }
 int tape_add(const char *path) {
     size_t n;
     u8 *d = res_read(path, &n);
     if (!d || n < 3) return 0;
+    tape_hash = fnv(d, n, tape_hash ? tape_hash : FNV);
     if (n > 64 && !memcmp(d, "C64", 3)) {
         int entries = d[34] | d[35] << 8;
         if (entries > 64 || !entries) entries = 64;
@@ -229,17 +234,28 @@ void autostart(void) {
 
 /* --- Speicherstaende --- */
 static const char MAGIC[8] = "C64DEC1";
-int state_save(const char *path) {
-    char tmp[1300];
-    snprintf(tmp, sizeof tmp, "%s.neu", path);
-    FILE *f = fopen(tmp, "wb");
-    if (!f) return 0;
+static void write_all(FILE *f) {
     u32 size = sizeof m;
     u64 id = disk_id();
     fwrite(MAGIC, 8, 1, f); fwrite(&size, 4, 1, f); fwrite(&id, 8, 1, f);
     fwrite(&m, sizeof m, 1, f);
     fwrite(&tape_at, sizeof tape_at, 1, f);
     tracks_state(f, 1);
+}
+static int read_all(FILE *f) {
+    char magic[8]; u32 size; u64 id;
+    static Machine got;
+    int at, ok = fread(magic, 8, 1, f) == 1 && !memcmp(magic, MAGIC, 8) && fread(&size, 4, 1, f) == 1 && size == sizeof m &&
+             fread(&id, 8, 1, f) == 1 && id == disk_id() && fread(&got, sizeof got, 1, f) == 1 && fread(&at, sizeof at, 1, f) == 1;
+    if (ok) { m = got; tape_at = at; tracks_state(f, 0); map_update(); recomp_flush(); }
+    return ok;
+}
+int state_save(const char *path) {
+    char tmp[1300];
+    snprintf(tmp, sizeof tmp, "%s.neu", path);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return 0;
+    write_all(f);
     int ok = !ferror(f);
     if (fclose(f) || !ok) return 0;
     return !rename(tmp, path);
@@ -247,11 +263,40 @@ int state_save(const char *path) {
 int state_load(const char *path) {
     FILE *f = res_open(path, "rb");
     if (!f) return 0;
-    char magic[8]; u32 size; u64 id;
-    static Machine got;
-    int ok = fread(magic, 8, 1, f) == 1 && !memcmp(magic, MAGIC, 8) && fread(&size, 4, 1, f) == 1 && size == sizeof m &&
-             fread(&id, 8, 1, f) == 1 && id == disk_id() && fread(&got, sizeof got, 1, f) == 1 && fread(&tape_at, sizeof tape_at, 1, f) == 1;
-    if (ok) { m = got; tracks_state(f, 0); map_update(); recomp_flush(); }
+    int ok = read_all(f);
     fclose(f);
     return ok;
+}
+int state_pack(u8 **out, size_t *n) {
+    FILE *f = open_memstream((char **)out, n);
+    if (!f) return 0;
+    write_all(f);
+    return !fclose(f);
+}
+int state_unpack(const u8 *d, size_t n) {
+    FILE *f = fmemopen((void *)d, n, "rb");
+    if (!f) return 0;
+    int ok = read_all(f);
+    fclose(f);
+    return ok;
+}
+
+void boot(int original) {
+    disks_fresh(original);
+    machine_reset();
+    tape_at = 0;
+    if (disk_count()) disk_insert(0);
+    m.autostart = disk_count() || n_tape;
+    memset(framebuffer, 0, sizeof framebuffer);
+    loading_reset();
+}
+/* Vorspulen, wenn nichts zu hoeren ist und das Laufwerk dreht oder das Bild leer ist (Entpacken); eine Eingabe beendet es */
+static int quiet;
+void loading_reset(void) { quiet = 0; }
+int loading(void) {
+    const u8 *p = framebuffer[0];
+    int empty = !m.vic.den_seen || !memcmp(p, p + 1, sizeof framebuffer - 1);
+    int idle = !(m.joy[0] | m.joy[1]) && sid_silent() && (empty || (m.drv.attached && m.drv.motor));
+    quiet = idle ? quiet + 1 : 0;
+    return auto_warp && (m.autostart || quiet > 25);
 }

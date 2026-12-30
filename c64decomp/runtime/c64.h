@@ -71,7 +71,10 @@ extern Machine m;
 extern u8 rom_basic[8192], rom_kernal[8192], rom_char[4096], rom_drive[16384];
 extern u8 framebuffer[FB_H][FB_W];      /* Farbnummern */
 extern u8 codemap[65536 + 4];           /* 1: Byte gehoert zu uebersetztem Code */
-extern int sid_8580, warp;
+extern int sid_8580;
+/* Eingaben der letzten Meile: werden je Bild gesetzt und stehen deshalb nicht im Speicherstand */
+extern u8 joy_more[2], joy_adapter;     /* Spieler 3 und 4 am Vier-Spieler-Adapter (Userport) */
+extern u8 mouse_on, mouse_x, mouse_y;   /* 1351 an Port 1, Zaehlerstaende */
 
 /* machine.c */
 int roms_load(const char *folder);
@@ -86,6 +89,12 @@ void autostart(void);
 int program_inject(const u8 *d, size_t n);
 int state_save(const char *path);
 int state_load(const char *path);
+int state_pack(u8 **out, size_t *n);
+int state_unpack(const u8 *d, size_t n);
+void boot(int original);                /* neu starten; original: Disketten wie ausgeliefert, nichts wird gesichert */
+int loading(void);                      /* lohnt sich Vorspulen? einmal je Bild fragen */
+void loading_reset(void);
+extern int auto_warp;
 u64 fnv(const void *p, size_t n, u64 h);
 #define FNV 1469598103934665603ull
 
@@ -140,12 +149,16 @@ int disk_count(void), disk_current(void);
 const char *disk_name(int i);
 u8 *disk_file(const u8 *name, int n, size_t *len);
 void disk_flush(void);                  /* Geschriebenes sichern */
-u64 disk_id(void);
+void disks_fresh(int original);
+void disk_adopt(void);                  /* Sektoren aus den Spuren neu lesen */
+u64 disk_id(void);                      /* Kennung des Spiels: erste Diskette, sonst das Band */
+u64 media_id(void);                     /* alle Datentraeger im Auslieferungszustand */
 void tracks_state(FILE *f, int save);
 
 /* T64 und PRG */
 int tape_add(const char *path);
 int tape_present(void);
+u64 tape_id(void);
 int quick_load(void);
 extern int fast_load;
 
@@ -153,7 +166,7 @@ extern int fast_load;
 typedef struct { const char *name; const u8 *data, *end; } Embedded;
 extern const Embedded embedded[];
 extern const char *const embedded_args[];
-extern const unsigned long long build_id;
+extern const unsigned long long runtime_id;    /* gleich bei gleicher Laufzeit */
 FILE *res_open(const char *path, const char *mode);
 u8 *res_read(const char *path, size_t *n);
 const char *data_dir(void);
@@ -161,9 +174,13 @@ const char *data_dir(void);
 /* script.c */
 int script_load(const char *path);
 void script_step(u32 frame);
+extern int script_hit;
+int recording(void);
 int script_record(const char *path);     /* Eingaben im Fenster als Skript mitschreiben */
 void script_note(u32 frame);
 void script_record_end(u32 frame);
+void key_set(int k, int on);
 int key_code(const char *name);         /* Matrixplatz 0-63, 64 = Restore, -1 = unbekannt */
 extern u32 script_last;
+extern u32 script_from, script_to;      /* Vorfuehrung: Zeilen "start" und "end" */
 #endif
