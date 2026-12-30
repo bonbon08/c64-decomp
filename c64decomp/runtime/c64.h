@@ -114,7 +114,20 @@ u8 sid_read(u8 r);
 void sid_write(u8 r, u8 v);
 int audio_take(i16 *out, int max);
 int sid_silent(void);
-extern int audio_on;
+extern int audio_on, voice_mask;
+
+/* sound.c */
+int sound_log(const char *path);
+int sound_done(void);
+void sound_write(u8 r, u8 v);
+void call_note(u8 op);
+void call_interrupt(void);
+int snaps_load(const char *path);
+void snap_check(void);
+int sound_call(char **v);
+int sound_render(char **v, void (*head)(FILE *, u32));
+extern int calls_on, snaps_left;
+extern u8 *touched;                     /* 1: gelesen, 2: geschrieben */
 
 /* drive.c */
 void drive_reset(void);
@@ -148,6 +161,9 @@ const char *data_dir(void);
 /* script.c */
 int script_load(const char *path);
 void script_step(u32 frame);
+int script_record(const char *path);     /* Eingaben im Fenster als Skript mitschreiben */
+void script_note(u32 frame);
+void script_record_end(u32 frame);
 int key_code(const char *name);         /* Matrixplatz 0-63, 64 = Restore, -1 = unbekannt */
 extern u32 script_last;
 #endif

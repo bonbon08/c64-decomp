@@ -9,7 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import disasm, gfx, media, port
+from . import disasm, gfx, media, port, sound
 
 
 def _safe(name: str) -> str:
@@ -128,6 +128,10 @@ def cmd_snapshot(a) -> None:
     print(f"{a.o}: speicher.bin, code.asm ({len(starts)} gelaufene Befehle), bild.png, grafik/")
 
 
+def cmd_sound(a) -> None:
+    sound.export(a.medien, a.o, a.frames, a.input, a.play, a.roms, a.sid == "8580", a.stems, a.length)
+
+
 def cmd_bundle(a) -> None:
     exe = port.bundle(a.medien, a.learned, a.o, a.roms, a.optionen)
     print(f"{exe}: {exe.stat().st_size / 1e6:.1f} MB. Enthaelt Spiel und ROMs, nicht weitergeben.")
@@ -163,6 +167,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-o", type=Path, required=True)
     p.add_argument("--frames", type=int, default=1500, help="50 Bilder sind eine Sekunde")
     p.add_argument("--input", type=Path)
+    p.add_argument("--roms", type=Path)
+    p = add("sound", cmd_sound, "Musik und Klaenge als SID, WAV und MIDI")
+    p.add_argument("-o", type=Path, required=True)
+    p.add_argument("--play", action="store_true", help="selbst spielen; alles Gehoerte wird ausgegeben")
+    p.add_argument("--input", type=Path, help="Eingabeskript")
+    p.add_argument("--frames", type=int, default=6000, help="50 Bilder sind eine Sekunde")
+    p.add_argument("--length", type=float, default=300, help="hoechstens so viele Sekunden je Lied")
+    p.add_argument("--stems", action="store_true", help="auch jede Stimme einzeln als WAV")
+    p.add_argument("--sid", choices=("6581", "8580"), default="6581")
     p.add_argument("--roms", type=Path)
     p = add("port", cmd_port, "Spiel messen und nach C uebersetzen")
     p.add_argument("-o", type=Path)

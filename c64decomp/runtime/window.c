@@ -225,6 +225,7 @@ int window_main(const char *title) {
         if (menu) { show(); SDL_Delay(16); due = SDL_GetPerformanceCounter(); continue; }
         sticks();
         script_step(m.frame);
+        script_note(m.frame);
         run_frame();
         static i16 buf[4096];
         int n = audio_take(buf, 4096), fast = turbo || loading();

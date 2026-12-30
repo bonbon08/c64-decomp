@@ -8,6 +8,7 @@ Takes C64 disks apart and translates games from the 6510 into native Linux progr
 - **Refresh:** higher resolution, edge smoothing, scan lines, several palettes, 6581 or 8580 sound.
 - **Play:** settings menu, nine save slots, controllers, loading times are fast-forwarded.
 - **Take apart:** files, pictures, characters and sprites (PNG), assembler listing, also from the unpacked memory of a running game.
+- **Music and sounds:** tunes as SID file, WAV and MIDI, separate voices, short sounds and samples: `c64decomp sound game.d64 -o out/sound --play`.
 
 > This project contains **no games, disks or ROMs**. You need your own. It is an unofficial fan project and not affiliated with the rights holders.
 
@@ -34,7 +35,7 @@ Code that was never reached while playing is run by the interpreter. Further run
 
 ## Documentation (German)
 
-[Translating games](docs/GAMES.md) · [Taking disks apart](docs/ANALYSIS.md) · [Tested, and limits](docs/COMPATIBILITY.md) · [Contributing](CONTRIBUTING.md)
+[Translating games](docs/GAMES.md) · [Taking disks apart](docs/ANALYSIS.md) · [Music and sounds](docs/SOUND.md) · [Tested, and limits](docs/COMPATIBILITY.md) · [Contributing](CONTRIBUTING.md)
 
 Program messages and the settings menu are in German.
 

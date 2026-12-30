@@ -67,3 +67,33 @@ void script_step(u32 frame) {
         else if (!strcmp(cmd, "disk")) { if ((arg = strtok(0, " "))) disk_insert(atoi(arg) - 1); }
     }
 }
+
+/* Mitschnitt: nur Aenderungen, dazu am Ende die Laenge als leere Eingabe */
+static FILE *rec;
+int script_record(const char *path) { return (rec = fopen(path, "w")) != 0; }
+void script_note(u32 frame) {
+    static u8 keys[8], joy[2], restore;
+    static int disk, started;
+    if (!rec) return;
+    if (!started) { disk = disk_current(); started = 1; }
+    for (int k = 0; k < 64; k++) {
+        u8 now = m.keys[k >> 3] >> (k & 7) & 1;
+        if (now != (keys[k >> 3] >> (k & 7) & 1)) fprintf(rec, "%u %s %s\n", frame, now ? "down" : "up", names[k]);
+    }
+    memcpy(keys, m.keys, 8);
+    if (restore != m.restore) fprintf(rec, "%u %s restore\n", frame, m.restore ? "down" : "up");
+    restore = m.restore;
+    for (int j = 0; j < 2; j++) if (joy[j] != m.joy[j]) {
+        static const char *const way[5] = {"up", "down", "left", "right", "fire"};
+        fprintf(rec, "%u joy%d", frame, j + 1);
+        for (int b = 0; b < 5; b++) if (m.joy[j] >> b & 1) fprintf(rec, " %s", way[b]);
+        fputc('\n', rec);
+        joy[j] = m.joy[j];
+    }
+    if (disk != disk_current()) fprintf(rec, "%u disk %d\n", frame, disk_current() + 1);
+    disk = disk_current();
+    fflush(rec);
+}
+void script_record_end(u32 frame) {
+    if (rec) fprintf(rec, "%u joy2\n", frame);
+}

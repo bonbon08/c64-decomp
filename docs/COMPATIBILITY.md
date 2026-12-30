@@ -13,6 +13,8 @@ Stand: 29. Dezember 2026. Getestet mit 101 Spielen und 104 Demos aus einer eigen
 | Vom Grafikchip gestohlene Takte gegen VICE | 768 Werte, keine Abweichung |
 | Interrupt-Zeiten gegen VICE | 204 Messungen, keine Abweichung |
 | Antwortzeit des Laufwerks gegen VICE | im Mittel 5,11 statt 5,04 Takte |
+| Musik herausholen, 26 Spiele, zwei Minuten mit einfachen Skript-Eingaben | 18 mit SID-Datei, 3 nur WAV und MIDI, 5 blieben stumm |
+| Die 25 SID-Dateien daraus gegen VICE (`vsid`, bis 40 Sekunden) | alle 737.541 Zugriffe auf den Klangchip in Wert und Reihenfolge gleich, höchstens 0,02 s versetzt |
 | Bildpunkte gegen VICE, Register wechseln zufällig mitten in der Zeile | 0 bis 217 von 104.448 Punkten verschieden |
 
 Verglichen wurde mit `x64sc -model c64`. **Keines der Spiele wurde von Hand durchgespielt.** Der Klang wurde auf Tonhöhe geprüft, aber nicht mit

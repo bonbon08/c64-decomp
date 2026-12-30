@@ -16,7 +16,7 @@ from . import explore, media, mos, recomp
 
 RUNTIME = Path(__file__).parent / "runtime"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "c64decomp"
-SOURCES = ["vic.c", "cia.c", "sid.c", "drive.c", "machine.c", "recomp.c", "script.c", "video.c", "window.c", "main.c"]
+SOURCES = ["vic.c", "cia.c", "sid.c", "sound.c", "drive.c", "machine.c", "recomp.c", "script.c", "video.c", "window.c", "main.c"]
 ROMS = {"basic.rom": ("C64/basic-901226-01.bin", "C64/basic", "c-64-basic.rom"),
         "kernal.rom": ("C64/kernal-901227-03.bin", "C64/kernal", "c-64-kernal.rom"),
         "char.rom": ("C64/chargen-901225-01.bin", "C64/chargen", "c-64-chargen.rom"),

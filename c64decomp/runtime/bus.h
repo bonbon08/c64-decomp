@@ -18,11 +18,16 @@ static inline u8 peek(u16 a) {
     return p[a & 0xFFF];
 }
 static inline void TA(u16 a) { m.at = a; T(); }
-static inline u8 RD(u16 a) { TA(a); return peek(a); }
+static inline u8 RD(u16 a) {
+    TA(a);
+    if (UNLIKELY(touched != 0) && map_read[a >> 12] && !map_rom[a >> 12]) touched[a] |= touched[a] ? 0 : 1;     /* nur Werte von vorher zaehlen */
+    return peek(a);
+}
 void code_written(u16 a);
 static inline void poke(u16 a, u8 v) {
     if (UNLIKELY((!map_read[a >> 12] && a >= 0xD000) || a < 2)) { io_write(a, v); return; }
     m.ram[a] = v;
+    if (UNLIKELY(touched != 0)) touched[a] |= 2;
     if (UNLIKELY(codemap[a])) code_written(a);
 }
 static inline void WR(u16 a, u8 v) { tick(); poke(a, v); }

@@ -8,6 +8,7 @@ Zerlegt C64-Disketten und übersetzt Spiele vom 6510 in native Linux-Programme. 
 - **Auffrischen:** höhere Auflösung, Kantenglättung, Bildschirmzeilen, mehrere Farbpaletten, 6581- oder 8580-Klang.
 - **Spielen:** Einstellungsmenü, neun Speicherplätze, Controller, Ladezeiten werden vorgespult.
 - **Zerlegen:** Dateien, Bilder, Zeichen und Sprites (PNG), Assembler-Listing, auch aus dem entpackten Speicher eines laufenden Spiels.
+- **Musik und Klänge:** Lieder als SID-Datei, WAV und MIDI, einzelne Stimmen, kurze Klänge und Samples.
 
 > Dieses Projekt enthält **keine Spiele, Disketten oder ROMs**. Du brauchst eigene. Es ist ein inoffizielles Fanprojekt ohne Verbindung zu
 > den Rechteinhabern.
@@ -39,6 +40,7 @@ Was beim Spielen nicht erreicht wurde, führt der Interpreter aus. Weitere Läuf
 |---|---|
 | [Spiele nach C übersetzen](docs/GAMES.md) | Übersetzer, Bedienung, Tasten, Optionen, Eingabeskripte |
 | [Disketten zerlegen](docs/ANALYSIS.md) | Dateien, Grafik, Assembler |
+| [Musik und Klänge](docs/SOUND.md) | SID, WAV, MIDI herausholen |
 | [Getestet und Grenzen](docs/COMPATIBILITY.md) | was gemessen wurde, was fehlt |
 | [Mitmachen](CONTRIBUTING.md) | Fehlerberichte, Tests |
 
@@ -51,4 +53,4 @@ bereitgestellt, soweit das Gesetz es zulässt. Verwendete fremde Software: [Pill
 [SDL 2](https://github.com/libsdl-org/SDL) (Zlib); `bundle` lädt SDL herunter und bindet es fest ein.
 
 Die Lizenz gilt nicht für Spiele. Ein gebautes Programm enthält Code und Daten des Spiels und in der Einzeldatei auch die ROMs. Es **darf nicht
-weitergegeben werden**; dasselbe gilt für erzeugtes C und herausgeholte Bilder.
+weitergegeben werden**; dasselbe gilt für erzeugtes C, herausgeholte Bilder und Musik.

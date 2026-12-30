@@ -56,6 +56,8 @@ int main(int argc, char **given) {
     argc += n;
     u32 frames = 0, every = 0, hash_every = 0;
     const char *roms = 0, *shots = 0, *learn = 0, *wav = 0, *dump = 0, *from = 0, *to = 0, *media[17];
+    int snaps = 0;
+    char **call = 0, **render = 0;
     int n_media = 0, no_drive = 0;
     for (int i = 1; i < argc; i++) {
 #define ARG(x) (!strcmp(argv[i], x) && i + 1 < argc)
@@ -67,6 +69,11 @@ int main(int argc, char **given) {
         else if (ARG("--input")) { if (!script_load(argv[++i])) { perror(argv[i]); return 1; } }
         else if (ARG("--learn")) learn = argv[++i];
         else if (ARG("--wav")) wav = argv[++i];
+        else if (ARG("--sound-log")) { if (!sound_log(argv[++i])) { perror(argv[i]); return 1; } }
+        else if (ARG("--snaps")) { if (!snaps_load(argv[++i])) { perror(argv[i]); return 1; } snaps = 1; }
+        else if (ARG("--record")) { if (!script_record(argv[++i])) { perror(argv[i]); return 1; } }
+        else if (!strcmp(argv[i], "--sound-call") && i + 8 < argc) { call = argv + i + 1; i += 8; }
+        else if (!strcmp(argv[i], "--sound-render") && i + 5 < argc) { render = argv + i + 1; i += 5; }
         else if (ARG("--dump")) dump = argv[++i];
         else if (ARG("--load-state")) from = argv[++i];
         else if (ARG("--save-state")) to = argv[++i];
@@ -85,12 +92,14 @@ int main(int argc, char **given) {
         else if (n_media < 17) media[n_media++] = argv[i];
     }
     if (hd < 1 || hd > 8) hd = 1;
+    if (render) return sound_render(render, wav_head);
     if (roms ? !roms_load(roms) : !(roms_load("@/roms") || roms_load("/usr/share/vice") || roms_load("/usr/lib/vice") || roms_load("/usr/local/share/vice"))) {
         fprintf(stderr, "C64-ROMs nicht gefunden: VICE installieren oder --roms ORDNER angeben (basic.rom, kernal.rom, char.rom, drive.rom)\n");
         return 1;
     }
     if (no_drive) m.drv.attached = 0;
     recomp_init();
+    if (call) { m.drv.attached = 0; audio_on = 0; return sound_call(call); }
     machine_reset();
     for (int i = 0; i < n_media; i++) {
         int tapefile = has_ending(media[i], ".t64") || has_ending(media[i], ".prg");
@@ -108,7 +117,8 @@ int main(int argc, char **given) {
         int r = window_main(n_media ? disk_count() ? disk_name(0) : media[0] : "C64");
         if (learn && !trace_save(learn)) { perror(learn); return 1; }
         disk_flush();
-        return r;
+        script_record_end(m.frame);
+        return r || !sound_done();
     }
     FILE *w = 0;
     u32 bytes = 0;
@@ -117,6 +127,7 @@ int main(int argc, char **given) {
     while (m.frame - start < frames) {
         script_step(m.frame);
         run_frame();
+        if (snaps && !snaps_left) break;
         static i16 buf[4096];
         int got;
         while ((got = audio_take(buf, 4096))) if (w) { fwrite(buf, 2, got, w); bytes += got * 2; }
@@ -139,6 +150,7 @@ int main(int argc, char **given) {
     if (learn && !trace_save(learn)) { perror(learn); return 1; }
     if (to && !state_save(to)) { perror(to); return 1; }
     disk_flush();
+    if (!sound_done()) { perror("--sound-log"); return 1; }
     if (n_interp + n_native) printf("%u Bilder, PC %04x%s, Interpreter %llu Befehle, uebersetzt %llu Aufrufe, Spur %d\n", m.frame, m.cpu.pc, m.cpu.jammed ? " (JAM)" : "",
            (unsigned long long)n_interp, (unsigned long long)n_native, m.drv.half / 2 + 1);
     return 0;

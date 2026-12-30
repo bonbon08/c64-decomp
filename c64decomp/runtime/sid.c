@@ -2,7 +2,7 @@
 #include <math.h>
 #include "c64.h"
 #define S m.sid
-int sid_8580, audio_on = 1;
+int sid_8580, audio_on = 1, voice_mask = 7;
 static i16 ring[1 << 16];
 static u32 head, tail;
 static const u16 rates[16] = {9, 32, 63, 95, 149, 220, 267, 313, 392, 977, 1954, 3126, 3907, 11720, 19532, 31251};
@@ -112,6 +112,7 @@ void sid_run(void) {
         if (S.clk & 3) continue;
         i32 direct = 0, in = 0;
         for (int i = 0; i < 3; i++) {
+            if (!(voice_mask >> i & 1)) continue;
             i32 o = ((i32)wave(i) - (sid_8580 ? 0x800 : 0x380)) * S.v[i].env >> 6;
             if (route >> i & 1) in += o;
             else if (i != 2 || !(mode & 0x80)) direct += o;
@@ -158,6 +159,7 @@ void sid_write(u8 r, u8 v) {
     r &= 31;
     sid_run();
     S.last = v; S.last_clk = m.clk;
+    if (UNLIKELY(calls_on)) sound_write(r, v);
     if (r > 0x18) return;
     if (r < 21 && r % 7 == 4) {
         Voice *o = &S.v[r / 7];

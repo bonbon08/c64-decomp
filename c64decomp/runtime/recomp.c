@@ -127,6 +127,7 @@ static void interrupt(Cpu *c, int nmi) {
     u16 v = nmi ? 0xFFFA : 0xFFFE;
     u8 lo = RD(v);
     c->pc = lo | RD(v + 1) << 8;
+    if (UNLIKELY(calls_on)) call_interrupt();
 }
 #define F() RD(c->pc++)
 #define LATE(t) (m.late = 1)
@@ -138,6 +139,8 @@ static void interp_step(Cpu *c) {
     }
 }
 
+void interp_one(void) { m.held = m.late = m.brk = 0; interp_step(&m.cpu); }
+
 void run_frame(void) {
     Cpu *c = &m.cpu;
     m.frame_done = 0;
@@ -148,6 +151,7 @@ void run_frame(void) {
         if (UNLIKELY(m.nmi_wait) && m.clk > m.nmi_clk) { interrupt(c, 1); continue; }
         if (!i && m.irqh & mask) { interrupt(c, 0); continue; }
         u16 pc = c->pc;
+        if (UNLIKELY(snaps_left)) snap_check();
         u32 a = pc | map_rom[pc >> 12] << 16;
         if (UNLIKELY(a == 0x1F4A5) && quick_load()) continue;
         if (LIKELY(map_read[pc >> 12] != 0) && pc < 0xFFFD) {
@@ -163,7 +167,11 @@ void run_frame(void) {
         }
         n_interp++;
         if (UNLIKELY(interp_count != 0)) interp_count[a]++;
-        interp_step(c);
+        if (UNLIKELY(calls_on)) {
+            u8 op = map_read[pc >> 12] ? map_read[pc >> 12][pc & 0xFFF] : 0;
+            interp_step(c);
+            call_note(op);
+        } else interp_step(c);
     }
     if (seen) trace_snapshot();
     sid_run();

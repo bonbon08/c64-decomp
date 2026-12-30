@@ -42,6 +42,7 @@ Viele Spiele wollen den Joystick in Port 2, einige in Port 1. Reagiert ein Spiel
 | `--roms ORDNER` | eigene ROMs |
 | `--interp` | nur Interpreter, zum Vergleichen |
 | `--frames N`, `--hash N`, `--shots ORDNER`, `--every N`, `--wav DATEI`, `--dump DATEI` | ohne Fenster laufen und Ergebnisse festhalten |
+| `--record DATEI` | gespielte Eingaben als Eingabeskript mitschreiben |
 | `--save-state DATEI`, `--load-state DATEI` | Speicherstand am Ende schreiben, am Anfang lesen |
 
 Schreibt ein Spiel auf die Diskette, landet das in einer Kopie unter `~/.local/share/c64decomp`. Deine Datei bleibt unverändert.
