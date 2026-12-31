@@ -97,7 +97,7 @@ def cmd_gfx(a) -> None:
 
 def cmd_port(a) -> None:
     out = a.o or Path("out/port") / _safe(a.medien[0].stem)
-    exe = port.port(a.medien, out, a.input, a.frames, a.play, a.roms)
+    exe = port.port(a.medien, out, a.input, a.frames, a.play, a.roms, measure=not a.translate)
     print(f"Programm: {exe}\nC-Quelltext: {out / 'src'}")
 
 
@@ -263,7 +263,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--roms", type=Path)
     p = add("port", cmd_port, "Spiel messen und nach C uebersetzen")
     p.add_argument("-o", type=Path)
-    p.add_argument("--play", action="store_true", help="selbst spielen, dabei wird gelernt")
+    how = p.add_mutually_exclusive_group()
+    how.add_argument("--play", action="store_true", help="selbst spielen, dabei wird gelernt")
+    how.add_argument("--translate", action="store_true", help="nicht spielen, nur uebersetzen, was schon gelernt ist")
     p.add_argument("--input", type=Path, action="append", default=[], help="Eingabeskript")
     p.add_argument("--frames", type=int, default=3000)
     p.add_argument("--roms", type=Path)

@@ -20,6 +20,7 @@ unterscheiden, werden ein Spiel. Ein Doppelklick startet ein übersetztes Spiel.
 | Zerlegen | Dateien, Bilder, Assembler, Speichergrafik und Pseudo-C, mit Vorschau |
 
 - Jedes Spiel bekommt einen Ordner unter `~/c64decomp/`, änderbar unten links oder mit `--ordner`. „Aus Liste nehmen“ löscht dort nichts außer dem Listeneintrag.
+- „Übersetzen“ übersetzt ohne neuen Lauf alles bisher Gelernte, etwa nach einem Abbruch. Ohne jeden Lauf lernt es vorher kurz ohne Fenster. Nach dem Lernen geschieht das Übersetzen von selbst.
 - Unten steht das Protokoll mit den ausgeführten Befehlen. „Abbrechen“ beendet auch Spiel und Compiler.
 - **Beim Lernen das Spielfenster schließen, nicht „Abbrechen“ drücken**, sonst geht der Lauf verloren.
 - Nur auf der Kommandozeile: `disasm`, `gfx`, `view`, Eingabeskripte und eigene Profile.

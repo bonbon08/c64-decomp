@@ -20,6 +20,7 @@ game. Double-click a translated game to start it. The interface is in German.
 | Zerlegen | files, pictures, assembler, graphics in memory and pseudo-C, with preview |
 
 - Every game gets a folder below `~/c64decomp/`, which can be changed at the bottom left or with `--ordner`. "Aus Liste nehmen" removes only the list entry.
+- "Übersetzen" (translate) translates everything learned so far without a new run, for example after a cancelled one. Without any run it first learns briefly without a window. After learning, translation happens by itself.
 - The log at the bottom shows the commands that were run. "Abbrechen" also stops the game and the compiler.
 - **While learning, close the game window instead of pressing "Abbrechen"**, otherwise the run is lost.
 - Command line only: `disasm`, `gfx`, `view`, input scripts and your own profiles.

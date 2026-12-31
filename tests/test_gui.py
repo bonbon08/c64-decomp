@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 from c64decomp import gui
 from mk import d64
+from test_features import loop_game
 
 
 @pytest.fixture
@@ -65,6 +66,27 @@ def test_job_log_and_result(window, tmp_path):
     wait(window)
     assert "fertig" in window.status.text(), window.log.toPlainText()
     assert list((window.game.folder / "zerlegt" / "dateien").glob("*.prg"))
+
+
+def test_translate_button(window, tmp_path, roms):
+    p = tmp_path / "mein spiel (1990).prg"
+    loop_game(p)
+    window.add([p])
+    window.seconds.setValue(5)
+    assert "Noch nicht übersetzt" in window.state.text() and window.translate_button.isEnabled() and not window.play_button.isEnabled()
+    window.translate()                                               # ohne Lauf: lernt vorher kurz
+    assert not window.translate_button.isEnabled()
+    wait(window, 120)
+    assert "Übersetzt aus 1 Messlauf" in window.state.text() and window.play_button.isEnabled(), window.log.toPlainText()
+    learn = window.game.folder / "learn" / "000.txt"
+    later = window.game.exe.stat().st_mtime + 0.5                    # Lauf, nach dem abgebrochen wurde
+    os.utime(learn, (later, later))
+    window.refresh()
+    assert "noch nicht übersetzt" in window.state.text() and window.play_button.isEnabled()
+    time.sleep(0.6)
+    window.translate()
+    wait(window, 120)
+    assert "Übersetzt aus 1 Messlauf" in window.state.text() and window.game.runs == 1, window.log.toPlainText()
 
 
 def test_cancel_and_failure(window):

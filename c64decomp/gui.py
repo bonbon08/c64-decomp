@@ -85,6 +85,14 @@ class Game:
         return len(list((self.folder / "learn").glob("*.txt")))
 
     @property
+    def translated(self) -> str:
+        """"" = nur Interpreter, "alt" = es gibt Gelerntes, das noch nicht uebersetzt ist, "ja" = auf dem neuesten Stand"""
+        learned = [p.stat().st_mtime for p in (self.folder / "learn").glob("*.txt") if p.stat().st_size]
+        if not learned or not self.exe.is_file():
+            return ""
+        return "ja" if self.exe.stat().st_mtime >= max(learned) else "alt"
+
+    @property
     def pack(self) -> Path:
         return self.folder / "grafikpaket" / "pack.bin"
 
@@ -97,6 +105,10 @@ class Game:
 
     def learn_alone(self, seconds: int) -> list[str]:
         return c64decomp("port", *self.media, "-o", self.folder, "--frames", seconds * 50)
+
+    def translate(self, seconds: int) -> list[str]:
+        """Ohne neuen Lauf uebersetzen. Uebersetzt wird nur, was einmal gelaufen ist: Ohne jeden Lauf geht ein kurzer ohne Fenster voraus"""
+        return c64decomp("port", *self.media, "-o", self.folder, "--translate") if self.runs else self.learn_alone(seconds)
 
     def play(self, options: Options, pack: bool = False, dump: bool = False) -> list[str]:
         from . import port
@@ -300,14 +312,15 @@ class Window(QMainWindow):
         self.play_button = self._button("Starten", self.play)
         self.learn_button = self._button("Spielen und lernen", self.learn_playing, "Alles, was dabei läuft, wird danach nach C übersetzt")
         self.alone_button = self._button("Ohne Fenster lernen", self.learn_alone)
+        self.translate_button = self._button("Übersetzen", self.translate, "Übersetzt sofort alles, was schon gelernt wurde. Gibt es noch keinen Lauf, wird vorher kurz ohne Fenster gelernt.")
         self.bundle_button = self._button("Programmdatei bauen …", self.bundle)
         self.folder_button = button("Ordner öffnen", lambda: self.game and self.open_path(self.game.folder))
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.addWidget(self.state)
         lay.addWidget(group("Übersetzen", hint("Je mehr vom Spiel beim Lernen zu sehen war, desto mehr ist übersetzt; den Rest rechnet der eingebaute Interpreter. "
-                                              "Zum Beenden das Spielfenster schließen, nicht „Abbrechen“ drücken."),
-                            row(self.learn_button, self.alone_button, self.seconds)))
+                                              "Zum Beenden das Spielfenster schließen, nicht „Abbrechen“ drücken; danach wird von selbst übersetzt. „Übersetzen“ holt das nach, etwa nach einem abgebrochenen Lauf."),
+                            row(self.learn_button, self.alone_button, self.seconds), row(self.translate_button)))
         lay.addWidget(group("Spielen", row(QLabel("Auflösung"), self.hd, QLabel("Kanten glätten"), self.aa, QLabel("Joystick"), self.joyport),
                             row(self.blend, self.crt, self.use_pack),
                             hint("Tasten: Pfeile, Feuer mit Strg oder Alt rechts, F12 Einstellungen. Was dort geändert wurde, geht dieser Auswahl vor."), row(self.play_button)))
@@ -473,7 +486,8 @@ class Window(QMainWindow):
             return
         missing = [f.name for f in g.media if not f.is_file()]
         self.state.setText(f"<b>{g.folder.name}</b><br>" + ("Es fehlt: " + ", ".join(missing) if missing else ", ".join(f.name for f in g.media)) + "<br>"
-                           + (f"Übersetzt aus {g.runs} {'Messlauf' if g.runs == 1 else 'Messläufen'}." if ready and g.runs else "Noch nicht übersetzt."))
+                           + {"ja": f"Übersetzt aus {g.runs} {'Messlauf' if g.runs == 1 else 'Messläufen'}.", "alt": "Neues gelernt, aber noch nicht übersetzt.",
+                              "": "Noch nicht übersetzt."}[g.translated if ready else ""])
         self.pack_state.setText("Paket vorhanden; auf der ersten Seite einschalten." if packed else "Mitschrift vorhanden." if dumped else "Noch keine Mitschrift." if ready else "Zuerst übersetzen.")
         for view, model, folder in ((self.sound_view, self.sound_model, g.folder / "klang"), (self.view, self.model, g.folder / "zerlegt")):
             view.setEnabled(folder.is_dir())
@@ -496,6 +510,9 @@ class Window(QMainWindow):
 
     def learn_alone(self) -> None:
         self.run([self.game.learn_alone(self.seconds.value())], "Lernen und übersetzen")
+
+    def translate(self) -> None:
+        self.run([self.game.translate(self.seconds.value())], "Übersetzen" if self.game.runs else "Lernen und übersetzen")
 
     def bundle(self) -> None:
         out, _ = QFileDialog.getSaveFileName(self, "Programmdatei", str(self.game.folder / f"{self.game.folder.name}-fertig"))

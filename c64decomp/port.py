@@ -206,13 +206,22 @@ def remember(disks: list[Path], folder: Path) -> None:
     (folder / "liste.txt").write_text("".join(f"{n}\n" for n in names), encoding="utf-8")
 
 
-def port(files: list[Path], out: Path, inputs: list[Path], frames: int, play: bool, roms: Path | None = None, args: list[str] = [], log=print) -> Path:
-    """Messlaeufe mit dem Interpreter, danach Uebersetzung. Weitere Aufrufe ergaenzen das Gelernte."""
+def port(files: list[Path], out: Path, inputs: list[Path], frames: int, play: bool, roms: Path | None = None, args: list[str] = [], log=print,
+         measure: bool = True) -> Path:
+    """Messlaeufe mit dem Interpreter, danach Uebersetzung. Weitere Aufrufe ergaenzen das Gelernte. measure=False: nur uebersetzen, was schon bekannt ist"""
     learn = out / "learn"
     learn.mkdir(parents=True, exist_ok=True)
     disks = media.unpack_all(files, out / "medien")
     remember(disks, out / "medien")
     exe = out / files[0].stem.replace(" ", "_")
+
+    def translate() -> Path:
+        tr = build(exe, learned_layers(learn, log))
+        log(f"{tr.count} Befehle in {len(tr.chunks)} C-Funktionen uebersetzt, {tr.skipped} bleiben beim Interpreter")
+        return exe
+
+    if not measure:
+        return translate()
     build(exe, learned_layers(learn, log))
     base = [str(exe.resolve()), *(str(d.resolve()) for d in disks), *(["--roms", str(roms.resolve())] if roms else []), *args]
     n = len(list(learn.glob("*.txt")))
@@ -234,9 +243,7 @@ def port(files: list[Path], out: Path, inputs: list[Path], frames: int, play: bo
             log(text.strip())
             if code:
                 raise PortError(f"Messlauf mit Rueckgabewert {code} beendet")
-    tr = build(exe, learned_layers(learn, log))
-    log(f"{tr.count} Befehle in {len(tr.chunks)} C-Funktionen uebersetzt, {tr.skipped} bleiben beim Interpreter")
-    return exe
+    return translate()
 
 
 def disk_id(path: Path) -> str:
