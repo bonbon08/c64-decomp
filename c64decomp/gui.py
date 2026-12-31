@@ -7,7 +7,7 @@ import shlex
 import signal
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 try:
@@ -49,10 +49,13 @@ class Options:
     blend: bool = False
     crt: bool = False
     port: int = 2
+    fps: int = 0                                                        # Leistungsanzeige: 1 kurz, 2 ausfuehrlich
+    record: bool = False
 
     def args(self) -> list[str]:
         return [*(["--hd", str(self.hd)] if self.hd > 1 else []), *(["--aa", str(self.aa)] if self.aa else []), *(["--blend"] if self.blend else []),
-                *(["--crt"] if self.crt else []), *(["--port", "1"] if self.port == 1 else [])]
+                *(["--crt"] if self.crt else []), *(["--port", "1"] if self.port == 1 else []),
+                *(["--fps", str(self.fps)] if self.fps else []), *(["--rec"] if self.record else [])]
 
 
 @dataclass
@@ -117,8 +120,11 @@ class Game:
         return [str(self.exe), *map(str, disks), *(["--profile", str(profile)] if profile else []), *(["--pack", str(self.pack)] if pack else []),
                 *options.args(), *(["--dump-gfx", str(self.dump)] if dump else [])]
 
-    def bundle(self, out: Path, options: Options, pack: bool = False) -> list[str]:
-        return c64decomp("bundle", *self.media, "--learned", self.folder, "-o", out, *(["--pack", self.pack] if pack else []), f"--options={shlex.join(options.args())}")
+    def bundle(self, out: Path, options: Options, pack: bool = False, target: str = "") -> list[str]:
+        if target:                                                  # Vergroessern und Glaetten sind fuer die kleinen Geraete zu teuer
+            options = replace(options, hd=1, aa=0, blend=False, crt=False)
+        return c64decomp("bundle", *self.media, "--learned", self.folder, "-o", out, *(["--pack", self.pack] if pack else []), *(["--target", target] if target else []),
+                         f"--options={shlex.join(options.args())}")
 
     def sound(self, seconds: int, play: bool, stems: bool, sid: str) -> list[str]:
         return c64decomp("sound", *self.media, "-o", self.folder / "klang", *(["--play"] if play else ["--frames", seconds * 50]), *(["--stems"] if stems else []), "--sid", sid)
@@ -308,12 +314,21 @@ class Window(QMainWindow):
         self.joyport.addItem("Port 2", 2)
         self.joyport.addItem("Port 1", 1)
         self.blend, self.crt, self.use_pack = QCheckBox("Farbverläufe glätten"), QCheckBox("Bildschirmzeilen"), QCheckBox("Grafikpaket")
+        self.fps = QComboBox()
+        for i, text in enumerate(("aus", "Bilder je Sekunde", "ausführlich")):
+            self.fps.addItem(text, i)
+        self.record = QCheckBox("Bewegungen aufzeichnen")
+        self.record.setToolTip("Ansehen im Startmenü des Spiels unter „Aufzeichnungen“. Gespeichert werden nur die Eingaben, eine Stunde braucht meist unter einem Megabyte.")
         self.seconds = QSpinBox(minimum=5, maximum=3600, value=60, suffix=" s")
         self.play_button = self._button("Starten", self.play)
         self.learn_button = self._button("Spielen und lernen", self.learn_playing, "Alles, was dabei läuft, wird danach nach C übersetzt")
         self.alone_button = self._button("Ohne Fenster lernen", self.learn_alone)
         self.translate_button = self._button("Übersetzen", self.translate, "Übersetzt sofort alles, was schon gelernt wurde. Gibt es noch keinen Lauf, wird vorher kurz ohne Fenster gelernt.")
         self.bundle_button = self._button("Programmdatei bauen …", self.bundle)
+        self.target = QComboBox()
+        for text, name in (("diesen PC", ""), ("Raspberry Pi (32 Bit)", "pi"), ("RG350M", "rg350"), ("Nintendo Switch (Homebrew)", "switch")):
+            self.target.addItem(text, name)
+        self.target.setToolTip("Voraussetzungen und Bedienung: docs/DEVICES.md. Vergrößerung und Glättung bleiben auf den Geräten aus.")
         self.folder_button = button("Ordner öffnen", lambda: self.game and self.open_path(self.game.folder))
         w = QWidget()
         lay = QVBoxLayout(w)
@@ -322,9 +337,9 @@ class Window(QMainWindow):
                                               "Zum Beenden das Spielfenster schließen, nicht „Abbrechen“ drücken; danach wird von selbst übersetzt. „Übersetzen“ holt das nach, etwa nach einem abgebrochenen Lauf."),
                             row(self.learn_button, self.alone_button, self.seconds), row(self.translate_button)))
         lay.addWidget(group("Spielen", row(QLabel("Auflösung"), self.hd, QLabel("Kanten glätten"), self.aa, QLabel("Joystick"), self.joyport),
-                            row(self.blend, self.crt, self.use_pack),
+                            row(self.blend, self.crt, self.use_pack), row(QLabel("Leistungsanzeige"), self.fps, self.record),
                             hint("Tasten: Pfeile, Feuer mit Strg oder Alt rechts, F12 Einstellungen. Was dort geändert wurde, geht dieser Auswahl vor."), row(self.play_button)))
-        lay.addWidget(group("Einzelne Programmdatei", hint("Eine einzelne Programmdatei mit Spiel und ROMs. Nur für den eigenen Gebrauch."), row(self.bundle_button, self.folder_button)))
+        lay.addWidget(group("Einzelne Programmdatei", hint("Eine einzelne Programmdatei mit Spiel und ROMs. Nur für den eigenen Gebrauch."), row(QLabel("Für:"), self.target, self.bundle_button, self.folder_button)))
         lay.addStretch(1)
         return w
 
@@ -496,7 +511,8 @@ class Window(QMainWindow):
 
     # -- Aufgaben
     def options(self) -> Options:
-        return Options(self.hd.currentData(), self.aa.currentData(), self.blend.isChecked(), self.crt.isChecked(), self.joyport.currentData())
+        return Options(self.hd.currentData(), self.aa.currentData(), self.blend.isChecked(), self.crt.isChecked(), self.joyport.currentData(),
+                       self.fps.currentData(), self.record.isChecked())
 
     def with_pack(self) -> bool:
         return self.use_pack.isEnabled() and self.use_pack.isChecked()
@@ -517,7 +533,7 @@ class Window(QMainWindow):
     def bundle(self) -> None:
         out, _ = QFileDialog.getSaveFileName(self, "Programmdatei", str(self.game.folder / f"{self.game.folder.name}-fertig"))
         if out:
-            self.run([self.game.bundle(Path(out), self.options(), self.with_pack())], "Programmdatei bauen")
+            self.run([self.game.bundle(Path(out), self.options(), self.with_pack(), self.target.currentData())], "Programmdatei bauen")
 
     def sound(self, play: bool) -> None:
         self.run([self.game.sound(self.sound_seconds.value(), play, self.stems.isChecked(), self.sid.currentText())], "Klänge herausholen")

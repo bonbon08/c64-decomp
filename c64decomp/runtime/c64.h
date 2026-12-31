@@ -156,6 +156,8 @@ const char *disk_name(int i);
 u8 *disk_file(const u8 *name, int n, size_t *len);
 void disk_flush(void);                  /* Geschriebenes sichern */
 void disks_fresh(int original);
+u8 *disks_changes(size_t *n);            /* was seit dem Auslieferungszustand geschrieben wurde (malloc) */
+void disks_change(const u8 *d, size_t n);
 void disk_adopt(void);                  /* Sektoren aus den Spuren neu lesen */
 u64 disk_id(void);                      /* Kennung des Spiels: erste Diskette, sonst das Band */
 u64 media_id(void);                     /* alle Datentraeger im Auslieferungszustand */

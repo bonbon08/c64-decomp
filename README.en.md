@@ -38,7 +38,7 @@ Code that was never reached while playing is run by the interpreter. Further run
 
 ## Documentation
 
-English: [Graphical interface](docs/GUI.en.md) · [Refreshing the picture](docs/REMASTER.en.md) · [Mods and saves](docs/MODS.en.md)
+English: [Graphical interface](docs/GUI.en.md) · [Refreshing the picture](docs/REMASTER.en.md) · [Mods and saves](docs/MODS.en.md) · [Pi, RG350M, Switch](docs/DEVICES.en.md) · [Performance display and recordings](docs/RECORDING.en.md)
 
 German: [Translating games](docs/GAMES.md) · [Taking disks apart](docs/ANALYSIS.md) · [Music and sounds](docs/SOUND.md) · [Tested, and limits](docs/COMPATIBILITY.md) · [Contributing](CONTRIBUTING.md)
 

@@ -43,6 +43,8 @@ Was beim Spielen nicht erreicht wurde, führt der Interpreter aus. Weitere Läuf
 |---|---|
 | [Spiele nach C übersetzen](docs/GAMES.md) | Übersetzer, Bedienung, Tasten, Optionen, Eingabeskripte |
 | [Grafische Oberfläche](docs/GUI.md) | dasselbe ohne Befehlszeile |
+| [Pi, RG350M, Switch](docs/DEVICES.md) | Spiele für andere Geräte bauen |
+| [Leistungsanzeige und Aufzeichnungen](docs/RECORDING.md) | Bilder je Sekunde, Spiele ohne Video aufzeichnen und abspielen |
 | [Bild auffrischen](docs/REMASTER.md) | Auflösung, Glättung, Grafikpakete, Profile |
 | [Mods und Spielstände](docs/MODS.md) | Mods benutzen und machen, Spielstände exportieren und importieren |
 | [Disketten zerlegen](docs/ANALYSIS.md) | Dateien, Grafik, Assembler |

@@ -101,3 +101,14 @@ def test_cancel_and_failure(window):
     window.run([["/gibt/es/nicht"], ["/auch/nicht"]], "Fehler")
     wait(window, 10)
     assert "fehlgeschlagen" in window.status.text() and not window.queue
+
+
+def test_counter_and_recording_are_optional():
+    assert gui.Options(fps=2, record=True).args() == ["--fps", "2", "--rec"]
+    assert not {"--fps", "--rec"} & set(gui.Options().args())
+
+
+def test_bundle_for_a_device_leaves_out_the_expensive_options(tmp_path):
+    g = gui.Game(tmp_path)
+    assert g.bundle(tmp_path / "x", gui.Options(4, 8, True, True, 1), target="switch")[-3:] == ["--target", "switch", "--options=--port 1"]
+    assert "--target" not in g.bundle(tmp_path / "x", gui.Options())

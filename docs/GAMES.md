@@ -70,6 +70,7 @@ sich in den Einstellungen ändern; gespeichert wird in `~/.config/c64decomp`.
 | `--interp` | nur Interpreter, zum Vergleichen |
 | `--frames N`, `--hash N`, `--shots ORDNER`, `--every N`, `--wav DATEI`, `--dump DATEI` | ohne Fenster laufen und Ergebnisse festhalten |
 | `--record DATEI` | gespielte Eingaben als Eingabeskript mitschreiben |
+| `--fps 1\|2`, `--rec`, `--capture DATEI`, `--replay DATEI` | [Leistungsanzeige, Bewegungen aufzeichnen und abspielen](RECORDING.md) |
 | `--save-state DATEI`, `--load-state DATEI` | Speicherstand am Ende schreiben, am Anfang lesen |
 
 Schreibt ein Spiel auf die Diskette, landet das in einer Kopie unter `~/.local/share/c64decomp`. Deine Datei bleibt unverändert.

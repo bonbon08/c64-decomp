@@ -12,12 +12,12 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import explore, media, mos, recomp
+from . import explore, media, mos, recomp, targets
 
 RUNTIME = Path(__file__).parent / "runtime"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "c64decomp"
 SOURCES = ["vic.c", "cia.c", "sid.c", "sound.c", "drive.c", "machine.c", "recomp.c", "script.c", "profile.c", "video.c", "pack.c",
-           "input.c", "menu.c", "net.c", "learn.c", "zip.c", "mods.c", "saves.c", "window.c", "main.c"]
+           "input.c", "menu.c", "net.c", "learn.c", "zip.c", "mods.c", "saves.c", "platform.c", "oldsdl.c", "window.c", "record.c", "record_game.c", "perf.c", "main.c"]
 TRANSLATOR = ["__init__.py", "nachbau.py", "explore.py", "recomp.py", "disasm.py", "mos.py"]     # traegt jedes Programm in sich, siehe nachbau.py
 ROMS = {"basic.rom": ("C64/basic-901226-01.bin", "C64/basic", "c-64-basic.rom"),
         "kernal.rom": ("C64/kernal-901227-03.bin", "C64/kernal", "c-64-kernal.rom"),
@@ -55,9 +55,9 @@ def find_roms(folder: Path | None = None) -> dict[str, Path]:
     raise PortError("C64-ROMs nicht gefunden: VICE installieren oder --roms ORDNER angeben (basic.rom, kernal.rom, char.rom, drive.rom)")
 
 
-def compile_all(units: dict[str, str], flags: list[str], jobs: int = 3) -> list[Path]:
+def compile_all(units: dict[str, str], flags: list[str], jobs: int = 3, tools: list[str] | None = None) -> list[Path]:
     """Uebersetzt C-Quellen parallel; unveraenderte Dateien kommen aus dem Cache."""
-    cc = _tool("gcc", "clang")
+    cc = tools or [_tool("gcc", "clang")]
     CACHE.mkdir(parents=True, exist_ok=True)
     generated = {"mos_cases.h": mos.interpreter_cases(), "mos_cycles.h": mos.cycle_table()}
     common = "".join([*(p.read_text() for p in sorted(RUNTIME.glob("*.h"))), *generated.values()])
@@ -70,11 +70,11 @@ def compile_all(units: dict[str, str], flags: list[str], jobs: int = 3) -> list[
     def one(item: tuple[str, str]) -> Path:
         name, text = item
         opt = ["-O1"] if name.startswith("code") else ["-O3"]
-        key = hashlib.sha256("\0".join([cc, *flags, *opt, common, text]).encode()).hexdigest()[:24]
+        key = hashlib.sha256("\0".join([*cc, *flags, *opt, common, text]).encode()).hexdigest()[:24]
         obj = CACHE / f"{key}.o"
         if not obj.exists():
             tmp = CACHE / f"{key}.{os.getpid()}.{threading.get_ident()}.o"
-            r = subprocess.run([cc, *opt, "-w", *flags, f"-I{RUNTIME}", f"-I{inc}", "-xc", "-", "-c", "-o", str(tmp)], input=text, text=True, capture_output=True)
+            r = subprocess.run([*cc, *opt, "-w", *flags, f"-I{RUNTIME}", f"-I{inc}", "-xc", "-", "-c", "-o", str(tmp)], input=text, text=True, capture_output=True)
             if r.returncode:
                 raise PortError(f"{name}: {r.stderr[:3000]}")
             tmp.replace(obj)
@@ -159,11 +159,12 @@ def learned_layers(folder: Path, log=print) -> list[recomp.Layer]:
     return layers
 
 
-def build(exe: Path, layers: list[recomp.Layer], embed: tuple[dict[str, Path], list[str]] | None = None, sdl_config: Path | None = None) -> recomp.Translator:
+def build(exe: Path, layers: list[recomp.Layer], embed: tuple[dict[str, Path], list[str]] | None = None, sdl_config: Path | None = None,
+          target: targets.Target | None = None, title: str = "") -> recomp.Translator:
     tr = recomp.Translator()
     for lay in layers:
         tr.add(lay)
-    sdl = subprocess.run([str(sdl_config), "--cflags", "--static-libs"] if sdl_config else [_tool("sdl2-config"), "--cflags", "--libs"],
+    sdl = [] if target else subprocess.run([str(sdl_config), "--cflags", "--static-libs"] if sdl_config else [_tool("sdl2-config"), "--cflags", "--libs"],
                          capture_output=True, text=True, check=True).stdout.split()
     units = {n: (RUNTIME / n).read_text() for n in SOURCES}
     code = tr.units()
@@ -180,8 +181,15 @@ def build(exe: Path, layers: list[recomp.Layer], embed: tuple[dict[str, Path], l
             old.unlink()
         for name, text in code.items():
             (src / name).write_text(text)
-    objs = compile_all(units, [f for f in sdl if f[:2] in ("-I", "-D")])
+    objs = compile_all(units, target.cflags if target else [f for f in sdl if f[:2] in ("-I", "-D")], tools=target.cc if target else None)
     tmp = exe.with_name(f".{exe.name}.{os.getpid()}")       # ein laufendes Spiel nicht ueberschreiben
+    if target:
+        r = subprocess.run([*target.cc, "-s", *([] if "-DNO_LEARN=1" in target.cflags else ["-rdynamic"]), "-o", str(tmp), *map(str, objs), *target.libs],
+                           capture_output=True, text=True, env={**os.environ, **target.env})
+        if r.returncode:
+            raise PortError(f"{target.name}: {r.stderr[-3000:]}")
+        target.finish(tmp, exe, title)
+        return tr
     r = subprocess.run([_tool("gcc", "clang"), *(["-s"] if embed else []), "-rdynamic", "-o", str(tmp), *map(str, objs),
                         *[f for f in sdl if f[:2] not in ("-I", "-D")], "-lm", "-lpthread", "-ldl"], capture_output=True, text=True)
     if r.returncode:
@@ -273,11 +281,23 @@ def demo_for(disk: Path, profile: Path | None) -> tuple[Path, int] | None:
     return None
 
 
+def title(profile: Path | None, media: Path) -> str:
+    """Name des Spiels aus dem Profil, sonst der Dateiname."""
+    for z in profile.read_text(encoding="utf-8").splitlines() if profile else []:
+        if z.startswith("name "):
+            return z[5:].strip()
+    return media.stem
+
+
 def bundle(files: list[Path], learned: Path, exe: Path, roms: Path | None, args: list[str], profile: Path | None = None, pack: Path | None = None,
-           demo: Path | None = None, log=print) -> Path:
-    """Eine einzige Programmdatei mit Diskette, ROMs, Profil, Grafikpaket, Vorfuehrung, Startoptionen und SDL."""
+           demo: Path | None = None, log=print, target: str | None = None) -> Path:
+    """Eine einzige Programmdatei mit Diskette, ROMs, Profil, Grafikpaket, Vorfuehrung, Startoptionen und SDL.
+    Fuer ein anderes Geraet spielt eine Fassung fuer diesen PC den Anfang der Vorfuehrung; der Speicherstand ist ueberall gleich aufgebaut."""
     if not list((learned / "learn").glob("*.txt")):
         raise PortError(f"{learned}/learn enthaelt keine Messlaeufe; zuerst 'c64decomp port' ausfuehren")
+    device = targets.TARGETS[target](log) if target else None
+    if device and exe.suffix != device.suffix:
+        exe = exe.with_name(exe.name + device.suffix)
     disks = media.unpack_all(files, learned / "medien")
     inside = {f"@/{i}_{d.name}": d for i, d in enumerate(disks, 1)}
     opts = [*inside, "--roms", "@/roms"]
@@ -287,22 +307,26 @@ def bundle(files: list[Path], learned: Path, exe: Path, roms: Path | None, args:
         if path:
             inside[f"@/{option[2:]}"] = path
             opts += [option, f"@/{option[2:]}"]
-    layers, sdl = learned_layers(learned / "learn", log), static_sdl(log)
+    layers, name = learned_layers(learned / "learn", log), title(profile, files[0])
     show = (demo, next((int(z.split()[0]) for z in demo.read_text().splitlines() if z.split()[1:] == ["start"]), 0)) if demo else demo_for(disks[0], profile)
-    build(exe, layers, (inside, [*opts, *args]), sdl)
-    if show:
-        script, start = show
-        inside["@/demo/eingabe.txt"] = script
-        opts += ["--demo-input", "@/demo/eingabe.txt"]
-        with tempfile.TemporaryDirectory() as tmp:
-            state = Path(tmp) / "anfang.state"
+    exe.parent.mkdir(parents=True, exist_ok=True)
+
+    def make(to: Path, dev: targets.Target | None) -> None:
+        build(to, layers, (inside, [*opts, *args]), None if dev else static_sdl(log), dev, name)
+    with tempfile.TemporaryDirectory(dir=exe.parent, prefix=".bau") as tmp:
+        if show:
+            script, start = show
             if start:
+                here, state = Path(tmp) / "spiel" if device else exe, Path(tmp) / "anfang.state"
+                make(here, None)
                 log(f"Vorfuehrung: spiele bis Bild {start}")
-                r = subprocess.run([str(exe.resolve()), "--frames", str(start), "--input", str(script.resolve()), "--save-state", str(state)], capture_output=True, text=True,
+                r = subprocess.run([str(here.resolve()), "--frames", str(start), "--input", str(script.resolve()), "--save-state", str(state)], capture_output=True, text=True,
                                    env={**os.environ, "XDG_DATA_HOME": tmp})
                 if r.returncode or not state.is_file():
                     raise PortError(f"Vorfuehrung: {(r.stdout + r.stderr)[-500:]}")
                 inside["@/demo/anfang.state"] = state
                 opts += ["--demo-state", "@/demo/anfang.state"]
-            build(exe, layers, (inside, [*opts, *args]), sdl)
+            inside["@/demo/eingabe.txt"] = script
+            opts += ["--demo-input", "@/demo/eingabe.txt"]
+        make(exe, device)
     return exe

@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 #include "cpu.h"
+#include "platform.h"
 #include "mos_cycles.h"
 #define D m.drv
 enum { TRACKS = 84, TRACK_MAX = 7928 };
@@ -123,7 +124,7 @@ void disk_flush(void) {
     if (k->plain) swap_base(out, k->orig, k->plain, k->size);
     int ok = fwrite(out, 1, k->size, f) == k->size;
     free(out);
-    if (fclose(f) || !ok || rename(tmp, k->save)) perror(k->save);
+    if (fclose(f) || !ok || file_replace(tmp, k->save)) perror(k->save);
 }
 u8 *disk_to_patch(u64 id, size_t *n) {
     for (int i = 0; i < n_disks; i++) if (disks[i].id == id) {
@@ -169,6 +170,30 @@ void disks_fresh(int original) {
     }
     memset(dirty, 0, sizeof dirty);
     current = -1;                               /* disk_insert liest die Spuren neu */
+}
+/* Folge von: Nummer der Diskette, Block (2 Bytes), 256 Bytes */
+u8 *disks_changes(size_t *n) {
+    u8 *out = 0;
+    size_t room = 0;
+    *n = 0;
+    for (int i = 0; i < n_disks; i++) for (size_t at = 0; at < disks[i].size; at += 256) {
+        size_t len = disks[i].size - at < 256 ? disks[i].size - at : 256;
+        if (!memcmp(disks[i].image + at, disks[i].orig + at, len)) continue;
+        if (*n + 259 > room) { u8 *more = realloc(out, room = room * 2 + 25900); if (!more) return out; out = more; }
+        u8 *o = out + *n;
+        o[0] = i; o[1] = at >> 8; o[2] = at >> 16;
+        memset(o + 3, 0, 256); memcpy(o + 3, disks[i].image + at, len);
+        *n += 259;
+    }
+    return out;
+}
+void disks_change(const u8 *d, size_t n) {
+    for (; n >= 259; d += 259, n -= 259) {
+        size_t at = (size_t)(d[1] | d[2] << 8) << 8;
+        if (d[0] >= n_disks || at >= disks[d[0]].size) continue;
+        size_t len = disks[d[0]].size - at < 256 ? disks[d[0]].size - at : 256;
+        memcpy(disks[d[0]].image + at, d + 3, len);
+    }
 }
 void disk_adopt(void) { if (current >= 0 && !disks[current].is_g64) for (int h = 0; h < TRACKS; h++) decode_track(&disks[current], h); }
 int disk_insert(int i) {

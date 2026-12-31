@@ -19,6 +19,8 @@ game. Double-click a translated game to start it. The interface is in German.
 | Grafikpaket | record graphics, upscale them, build a pack |
 | Zerlegen | files, pictures, assembler, graphics in memory and pseudo-C, with preview |
 
+"Programmdatei bauen …" can also build for [another device](DEVICES.en.md). [Performance display and recording](RECORDING.en.md) are off by default.
+
 - Every game gets a folder below `~/c64decomp/`, which can be changed at the bottom left or with `--ordner`. "Aus Liste nehmen" removes only the list entry.
 - "Übersetzen" (translate) translates everything learned so far without a new run, for example after a cancelled one. Without any run it first learns briefly without a window. After learning, translation happens by itself.
 - The log at the bottom shows the commands that were run. "Abbrechen" also stops the game and the compiler.

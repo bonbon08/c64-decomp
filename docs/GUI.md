@@ -19,6 +19,8 @@ unterscheiden, werden ein Spiel. Ein Doppelklick startet ein übersetztes Spiel.
 | Grafikpaket | Grafik mitschneiden, vergrößern, Paket bauen |
 | Zerlegen | Dateien, Bilder, Assembler, Speichergrafik und Pseudo-C, mit Vorschau |
 
+Bei „Programmdatei bauen …“ lässt sich auch ein [anderes Gerät](DEVICES.md) wählen. [Leistungsanzeige und Aufzeichnen](RECORDING.md) sind ab Werk aus.
+
 - Jedes Spiel bekommt einen Ordner unter `~/c64decomp/`, änderbar unten links oder mit `--ordner`. „Aus Liste nehmen“ löscht dort nichts außer dem Listeneintrag.
 - „Übersetzen“ übersetzt ohne neuen Lauf alles bisher Gelernte, etwa nach einem Abbruch. Ohne jeden Lauf lernt es vorher kurz ohne Fenster. Nach dem Lernen geschieht das Übersetzen von selbst.
 - Unten steht das Protokoll mit den ausgeführten Befehlen. „Abbrechen“ beendet auch Spiel und Compiler.

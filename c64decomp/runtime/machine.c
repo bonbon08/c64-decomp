@@ -4,6 +4,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include "bus.h"
+#include "platform.h"
 #include "recomp.h"
 
 Machine m;
@@ -276,7 +277,7 @@ int state_save(const char *path) {
     write_all(f);
     int ok = !ferror(f);
     if (fclose(f) || !ok) return 0;
-    return !rename(tmp, path);
+    return !file_replace(tmp, path);
 }
 int state_load(const char *path) {
     FILE *f = res_open(path, "rb");

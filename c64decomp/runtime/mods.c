@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "c64.h"
+#include "platform.h"
 #include "mods.h"
 #include "video.h"
 #include "zip.h"
@@ -246,7 +247,7 @@ const char *mod_install(const char *path, char *name, int max) {
     if (err) { remove_tree(copy_to); return err; }
     snprintf(to, sizeof to, "%s/%s", dir, id);
     remove_tree(to);                                    /* neue Fassung eines Mods ersetzt die alte */
-    if (rename(copy_to, to)) return "Datei nicht schreibbar";
+    if (file_replace(copy_to, to)) return "Datei nicht schreibbar";
     mods_scan();
     for (int i = 0; i < n_mods; i++) if (!strcmp(mods[i].dir, id)) { mods[i].on = 1; snprintf(name, max, "%s", mods[i].name); }
     write_active();

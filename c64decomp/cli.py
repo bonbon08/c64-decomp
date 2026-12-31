@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import decompile, disasm, flux, gfx, media, mod, pack, port, sound, viewer
+from . import decompile, disasm, flux, gfx, media, mod, pack, port, sound, targets, viewer
 
 
 def _safe(name: str) -> str:
@@ -188,7 +188,7 @@ def cmd_sound(a) -> None:
 
 
 def cmd_bundle(a) -> None:
-    exe = port.bundle(a.medien, a.learned, a.o, a.roms, [*shlex.split(a.options), *a.optionen], a.profile, a.pack, a.demo)
+    exe = port.bundle(a.medien, a.learned, a.o, a.roms, [*shlex.split(a.options), *a.optionen], a.profile, a.pack, a.demo, target=a.target)
     print(f"{exe}: {exe.stat().st_size / 1e6:.1f} MB. Enthaelt Spiel und ROMs, nicht weitergeben.")
 
 
@@ -276,12 +276,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--profile", type=Path, help="sonst das mitgelieferte, wenn es eins gibt")
     p.add_argument("--pack", type=Path, help="Grafikpaket")
     p.add_argument("--demo", type=Path, help="Eingabeskript fuer die Vorfuehrung hinter dem Startmenue")
+    p.add_argument("--target", choices=sorted(targets.TARGETS), help="fuer ein anderes Geraet: pi (Raspberry Pi, 32 Bit), rg350 (RG350M, OpenDingux), switch (Homebrew)")
     p.add_argument("--options", default="", help="Startoptionen in einem Wort, etwa --options='--hd 4 --aa 8'")
     p.add_argument("--optionen", nargs=argparse.REMAINDER, default=[], help="Startoptionen fuer das Programm (als Letztes)")
     a = ap.parse_args(argv)
     try:
         a.run(a)
-    except (media.MediaError, port.PortError, decompile.GhidraError, flux.FluxError, pack.PackError, OSError, ValueError) as e:
+    except (media.MediaError, port.PortError, targets.TargetError, decompile.GhidraError, flux.FluxError, pack.PackError, OSError, ValueError) as e:
         print(f"Fehler: {e}", file=sys.stderr)
         return 1
     except BrokenPipeError:

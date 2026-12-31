@@ -3,8 +3,10 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#ifndef __SWITCH__
 #include <ifaddrs.h>
 #include <net/if.h>
+#endif
 #include <netdb.h>
 #include <netinet/tcp.h>
 #include <poll.h>
@@ -17,6 +19,7 @@
 #include <unistd.h>
 #include "c64.h"
 #include "net.h"
+#include "platform.h"
 #include "mods.h"
 #include "profile.h"
 
@@ -442,6 +445,10 @@ int net_search(NetGame *out, int max) {
         asked = t;
         struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(net_port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
         sendto(seeker, &q, sizeof q, 0, (void *)&a, sizeof a);
+#ifdef __SWITCH__
+        a.sin_addr.s_addr = INADDR_BROADCAST;
+        sendto(seeker, &q, sizeof q, 0, (void *)&a, sizeof a);
+#else
         struct ifaddrs *list = 0;
         getifaddrs(&list);
         for (struct ifaddrs *i = list; i; i = i->ifa_next) if (i->ifa_addr && i->ifa_addr->sa_family == AF_INET && i->ifa_flags & IFF_BROADCAST && i->ifa_flags & IFF_UP && i->ifa_broadaddr) {
@@ -449,6 +456,7 @@ int net_search(NetGame *out, int max) {
             sendto(seeker, &q, sizeof q, 0, (void *)&a, sizeof a);
         }
         if (list) freeifaddrs(list);
+#endif
     }
     Offer r;
     struct sockaddr_in from;
@@ -471,9 +479,13 @@ int net_search(NetGame *out, int max) {
 }
 void net_search_end(void) { close_fd(&seeker); }
 void net_addresses(char *out, int max) {
-    struct ifaddrs *list = 0;
     int used = 0;
     *out = 0;
+#ifdef __SWITCH__
+    struct in_addr own = {.s_addr = platform_address()};
+    if (own.s_addr && own.s_addr != htonl(INADDR_LOOPBACK)) used = snprintf(out, max, "%s", inet_ntoa(own));
+#else
+    struct ifaddrs *list = 0;
     getifaddrs(&list);
     for (struct ifaddrs *i = list; i; i = i->ifa_next) if (i->ifa_addr && i->ifa_addr->sa_family == AF_INET && i->ifa_flags & IFF_UP && i->ifa_flags & IFF_BROADCAST && !(i->ifa_flags & IFF_LOOPBACK) && strncmp(i->ifa_name, "docker", 6) && strncmp(i->ifa_name, "virbr", 5) && strncmp(i->ifa_name, "br-", 3)) {
         char ip[40];
@@ -481,5 +493,6 @@ void net_addresses(char *out, int max) {
         if (used + (int)strlen(ip) + 3 < max) used += snprintf(out + used, max - used, "%s%s", used ? ", " : "", ip);
     }
     if (list) freeifaddrs(list);
+#endif
     if (!used) snprintf(out, max, "kein Netzwerk");
 }

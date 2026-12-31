@@ -4,6 +4,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "ui.h"
+#include "platform.h"
 #include "profile.h"
 #include "net.h"
 
@@ -24,19 +25,33 @@ static u64 latched;                          /* Aktionen, die seit dem letzten B
 
 /* -- Belegungen -------------------------------------------------------- */
 void keys_default(void) {
+#ifdef HANDHELD                                 /* RG350M: Knoepfe melden sich als Tasten. A Strg, B Alt, X Leer, Y Umschalt, L1 Tab, R1 Rueck, L2/R2 Bild auf/ab */
+    static const int d[A_N][2] = {[A_UP] = {SDL_SCANCODE_UP}, [A_DOWN] = {SDL_SCANCODE_DOWN}, [A_LEFT] = {SDL_SCANCODE_LEFT}, [A_RIGHT] = {SDL_SCANCODE_RIGHT},
+        [A_FIRE] = {SDL_SCANCODE_LCTRL}, [A_JUMP] = {SDL_SCANCODE_LALT}, [A_SPACE] = {SDL_SCANCODE_SPACE}, [A_F1] = {SDL_SCANCODE_LSHIFT}, [A_STOP] = {SDL_SCANCODE_ESCAPE},
+        [A_WARP] = {SDL_SCANCODE_TAB}, [A_AUTO] = {SDL_SCANCODE_BACKSPACE}, [A_SAVE] = {SDL_SCANCODE_PAGEUP}, [A_LOAD] = {SDL_SCANCODE_PAGEDOWN},
+        [A_MENU] = {SDL_SCANCODE_RETURN, SDL_SCANCODE_HOME}};
+#else
     static const int d[A_N][2] = {{SDL_SCANCODE_UP}, {SDL_SCANCODE_DOWN}, {SDL_SCANCODE_LEFT}, {SDL_SCANCODE_RIGHT},
         {SDL_SCANCODE_RCTRL, SDL_SCANCODE_RALT}, {SDL_SCANCODE_KP_0}, {SDL_SCANCODE_SPACE}, {SDL_SCANCODE_ESCAPE}, {SDL_SCANCODE_RETURN},
         {SDL_SCANCODE_F1}, {SDL_SCANCODE_F3}, {SDL_SCANCODE_F5}, {SDL_SCANCODE_F7}, {SDL_SCANCODE_END}, {SDL_SCANCODE_F6}, {SDL_SCANCODE_F8},
         {SDL_SCANCODE_F9}, {SDL_SCANCODE_F10}, {0}, {SDL_SCANCODE_SCROLLLOCK}};
+#endif
     for (int a = 0; a < A_N; a++) for (int s = 0; s < 2; s++) set.key[a][s] = (Bind){d[a][s] ? B_KEY : B_NONE, d[a][s]};
 }
 void keys2_default(void) {
+#ifdef HANDHELD
+    memset(set.key2, 0, sizeof set.key2);
+    return;
+#endif
     static const int d[A_STICK] = {SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_TAB, SDL_SCANCODE_Q};
     for (int a = 0; a < A_STICK; a++) set.key2[a] = (Bind){B_KEY, d[a]};
 }
 void pad_default(PadMap *m) {
     memset(m->b, 0, sizeof m->b);
 #define P(a, s, k, i) m->b[a][s] = (Bind){k, i}
+#ifdef HANDHELD                                 /* nur der Analogknueppel, alle Knoepfe sind Tasten */
+    if (m->raw) { for (int i = 0; i < 4; i++) P(i, 0, B_AXIS, 3 - i); return; }
+#endif
     for (int i = 0; i < 4; i++) {
         static const int axis[4] = {3, 2, 1, 0};           /* hoch runter links rechts */
         P(i, 0, m->raw ? B_HAT : B_BUTTON, m->raw ? i : SDL_CONTROLLER_BUTTON_DPAD_UP + i);
@@ -99,7 +114,7 @@ static struct { const char *name; int *v, lo, hi; } numbers[] = {
     {"vollbild", &set.fullscreen, 0, 1}, {"seitenverhaeltnis", &set.aspect, 0, ASPECT_N - 1}, {"ganzzahlig", &set.integer, 0, 1},
     {"lautstaerke", &set.volume, 0, 100}, {"hd", &set.scale, -1, 8}, {"glaetten", &set.smooth, -1, 16}, {"verlauf", &set.blend, -1, 1}, {"zeilen", &set.crt, -1, 1},
     {"palette", &set.palette, -1, 15}, {"vorspulen", &set.warp, 0, 1}, {"dauerfeuer", &set.autofire, 0, 3}, {"platz", &set.slot, 1, SLOTS},
-    {"startmenue", &set.start, 0, 1}, {"weiterlernen", &set.learn, 0, 1}};
+    {"startmenue", &set.start, 0, 1}, {"leistungsanzeige", &set.perf, -1, 2}, {"aufzeichnen", &set.record, -1, 1}, {"weiterlernen", &set.learn, 0, 1}};
 /* Steuerung je Spiel: "spiel <Kennung> eingabe port spieler maus sid geraete..."; Zeilen anderer Spiele bleiben stehen */
 static char others[400][120];
 static int n_others;
@@ -123,7 +138,7 @@ static void game_defaults(void) {
 }
 void settings_load(void) {
     char path[512], line[300], a[40], guid[40];
-    set = (Settings){.volume = 100, .slot = 1, .start = 1, .learn = 1, .warp = auto_warp, .scale = -1, .smooth = -1, .crt = -1, .blend = -1, .palette = -1};
+    set = (Settings){.volume = 100, .slot = 1, .start = 1, .perf = -1, .record = -1, .learn = 1, .warp = auto_warp, .scale = -1, .smooth = -1, .crt = -1, .blend = -1, .palette = -1};
     keys_default();
     keys2_default();
     n_others = 0;
@@ -172,7 +187,7 @@ void settings_save(void) {
     for (int a = 0; a < A_N; a++) for (int s = 0; s < 2; s++) fprintf(f, "taste %s %d %d %d\n", action_id[a], s, set.key[a][s].kind, set.key[a][s].id);
     for (int m = 0; m < n_maps; m++) for (int a = 0; a < A_N; a++) for (int s = 0; s < 2; s++)
         fprintf(f, "pad %s %d %s %d %d %d\n", maps[m].guid, maps[m].raw, action_id[a], s, maps[m].b[a][s].kind, maps[m].b[a][s].id);
-    if (fclose(f) || rename(tmp, path)) perror(path);
+    if (fclose(f) || file_replace(tmp, path)) perror(path);
 }
 
 /* -- Controller -------------------------------------------------------- */
@@ -180,16 +195,25 @@ static void pad_rest(Pad *p) {
     SDL_JoystickUpdate();
     for (int i = 0; i < 16; i++) p->rest[i] = p->gc ? (i < SDL_CONTROLLER_AXIS_MAX ? SDL_GameControllerGetAxis(p->gc, i) : 0) : i < SDL_JoystickNumAxes(p->j) ? SDL_JoystickGetAxis(p->j, i) : 0;
 }
+/* SDL meldet auf der Switch keinen Controller als angesteckt: alle acht Plaetze stehen von Anfang an bereit und werden hier geoeffnet */
+void pads_start(void) {
+#ifdef __SWITCH__
+    for (int i = 0; i < SDL_NumJoysticks(); i++) { SDL_Event e = {0}; e.type = SDL_JOYDEVICEADDED; e.jdevice.which = i; pads_event(&e); }
+    fprintf(stderr, "Controller: %d Plaetze\n", n_pads);
+#endif
+}
 void pads_event(const SDL_Event *e) {
     if (e->type == SDL_JOYDEVICEADDED && n_pads < PADS) {
         Pad p = {0};
         int i = e->jdevice.which;
         SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(i);
-        for (int k = 0; k < n_pads; k++) if (pads[k].id == id) return;
+        for (int k = 0; k < n_pads; k++) if (id >= 0 && pads[k].id == id) return;
         if (SDL_IsGameController(i) && (p.gc = SDL_GameControllerOpen(i))) p.j = SDL_GameControllerGetJoystick(p.gc);
         else p.j = SDL_JoystickOpen(i);
         if (!p.j) return;
+#ifndef HANDHELD
         if (!p.gc && SDL_JoystickNumButtons(p.j) < 1) { SDL_JoystickClose(p.j); return; }
+#endif
         char guid[40];
         SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(p.j), guid, sizeof guid);
         const char *n = p.gc ? SDL_GameControllerName(p.gc) : SDL_JoystickName(p.j);
@@ -235,8 +259,13 @@ int pad_nav(void) {
         PadMap d = {.raw = !pads[k].gc};
         pad_default(&d);
         for (int i = 0; i < 4; i++) if (bound(&pads[k], d.b[i][0]) || bound(&pads[k], d.b[i][1])) v |= 1 << i;
-        if (bound(&pads[k], (Bind){B_BUTTON, 0})) v |= 16;
-        if (bound(&pads[k], (Bind){B_BUTTON, 1})) v |= 32;
+#ifdef __SWITCH__                               /* SDL nennt den unteren Knopf A, auf der Switch steht dort B: im Menue gilt die Aufschrift */
+        enum { YES = SDL_CONTROLLER_BUTTON_B, NO = SDL_CONTROLLER_BUTTON_A };
+#else
+        enum { YES = SDL_CONTROLLER_BUTTON_A, NO = SDL_CONTROLLER_BUTTON_B };
+#endif
+        if (bound(&pads[k], (Bind){B_BUTTON, YES})) v |= 16;
+        if (bound(&pads[k], (Bind){B_BUTTON, NO})) v |= 32;
         if (bound(&pads[k], d.b[A_MENU][0]) || bound(&pads[k], d.b[A_MENU][1])) v |= 64;
         if (v) last_pad = k;
     }
@@ -336,6 +365,9 @@ void input_key(const SDL_KeyboardEvent *k) {
     }
     if (code >= 0) send_key(code, on);       /* alles Unbelegte geht als C64-Taste ans Spiel */
 }
+static const char *tap_key;
+static int tap_left;
+void input_tap(const char *key) { tap_key = key; tap_left = 12; }        /* erst eine kurze Pause, dann sechs Bilder gedrueckt */
 static void sticks_clear(void) {
     if (net_state == NET_PLAYING) net_stick(0, 0); else m.joy[0] = m.joy[1] = joy_more[0] = joy_more[1] = 0;
     for (int p = 0; p < 4; p++) pulse(p, 0, 0);
@@ -393,6 +425,7 @@ void input_net(const NetInput in[NET_MAX], int n, const NetRules *r) {
     if (right) m.joy[0] |= 1;
 }
 int input_poll(void) {
+    if (tap_left) { tap_left--; if (tap_left == 6) send_key(key_code(tap_key), 1); if (!tap_left) send_key(key_code(tap_key), 0); }
     static const char *const code[A_N] = {[A_SPACE] = "space", [A_STOP] = "stop", [A_RETURN] = "return", [A_F1] = "f1", [A_F3] = "f3", [A_F5] = "f5", [A_F7] = "f7"};
     u8 now_down[A_N] = {0}, stick[4] = {0}, turbo[4] = {0};
     int any = 0, todo = DO_NOTHING, kb = keyboard_used(), p1 = device_player(0), p2 = device_player(1);

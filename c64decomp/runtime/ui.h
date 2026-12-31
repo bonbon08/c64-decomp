@@ -24,6 +24,7 @@ enum { WHO_AUTO, WHO_OFF = 5 };              /* dazwischen Spieler 1 bis 4 */
 typedef struct {
     int fullscreen, aspect, integer, volume, autofire, slot, learn, start, warp;
     int scale, smooth, crt, blend, palette;  /* -1: wie auf der Befehlszeile */
+    int perf, record;                        /* Leistungsanzeige, jedes Spiel aufzeichnen; -1: wie auf der Befehlszeile */
     char address[64];                        /* zuletzt beigetretenes Netzwerkspiel */
     char guid[40], pad_name[80], audio[128];
     Bind key[A_N][2], key2[A_STICK];
@@ -49,6 +50,7 @@ void pad_default(PadMap *m);
 void bind_name(const Bind *b, const Pad *p, char *out, int max);
 void bind_set(Bind table[A_N][2], int action, int slot, Bind b);
 
+void pads_start(void);
 void pads_event(const SDL_Event *e);          /* An- und Abstecken */
 Pad *pad_current(void);                       /* Controller, dessen Belegung bearbeitet wird */
 int pad_capture(Pad *p, Bind *out);           /* gerade betaetigter Knopf */
@@ -58,14 +60,16 @@ extern int fire_rate;                         /* --autofire */
 int input_poll(void);                         /* setzt Joysticks und Tasten des C64; liefert DO_... */
 void input_key(const SDL_KeyboardEvent *k);
 void input_release(void);                     /* alles loslassen, Gehaltenes bis zum Loslassen ignorieren */
+void input_tap(const char *key);               /* C64-Taste kurz druecken, fuer Geraete ohne Tastatur */
 extern int input_warp;                        /* Vorspultaste gedrueckt */
 
 /* Menue */
-enum { DO_NOTHING, DO_CLOSE, DO_RESTART, DO_QUIT, DO_STEP, DO_AUDIO, DO_TONE, DO_WINDOW, DO_MENU, DO_SAVE, DO_LOAD, DO_SOURCE, DO_PLAY, DO_TITLE, DO_NET, DO_RELOAD, DO_CONTINUE, DO_PORT };
+enum { DO_NOTHING, DO_CLOSE, DO_RESTART, DO_QUIT, DO_STEP, DO_AUDIO, DO_TONE, DO_WINDOW, DO_MENU, DO_SAVE, DO_LOAD, DO_SOURCE, DO_PLAY, DO_TITLE, DO_NET, DO_RELOAD, DO_CONTINUE, DO_PORT, DO_REPLAY };
 extern int menu_open;
 extern int starting;                          /* Startmenue: dahinter spielt sich das Spiel selbst */
 void menu_start(void);
 void menu_note(const char *s);
+const char *menu_replay(void);                /* gewaehlte Aufzeichnung */
 const char *menu_variant(void);               /* gewaehltes Programm oder 0 */
 extern int audio_ok;
 void ui_init(SDL_Renderer *r);
@@ -81,4 +85,31 @@ void menu_draw(SDL_Renderer *r);
 void state_path(int slot, char *out, size_t n);       /* 0: Weitermachen */
 int state_exists(int slot);
 void state_label(int slot, char *out, size_t n);
+#if !SDL_VERSION_ATLEAST(2, 0, 18)
+#define SDL_GetTicks64 SDL_GetTicks
+#endif
+#ifdef HANDHELD                               /* oldsdl.c */
+SDL_AudioCallback old_callback(void);
+int old_QueueAudio(SDL_AudioDeviceID dev, const void *data, u32 n);
+u32 old_GetQueuedAudioSize(SDL_AudioDeviceID dev);
+void old_ClearQueuedAudio(SDL_AudioDeviceID dev);
+u32 old_GetGlobalMouseState(int *x, int *y);
+SDL_JoystickID old_JoystickGetDeviceInstanceID(int i);
+int old_RenderCopyF(SDL_Renderer *r, SDL_Texture *t, const SDL_Rect *from, const SDL_FRect *to);
+int old_RenderFillRectF(SDL_Renderer *r, const SDL_FRect *f);
+#ifndef NO_OLDSDL
+#define SDL_QueueAudio old_QueueAudio
+#define SDL_GetQueuedAudioSize old_GetQueuedAudioSize
+#define SDL_ClearQueuedAudio old_ClearQueuedAudio
+#define SDL_GetGlobalMouseState old_GetGlobalMouseState
+#define SDL_JoystickGetDeviceInstanceID old_JoystickGetDeviceInstanceID
+#define SDL_RenderCopyF old_RenderCopyF
+#define SDL_RenderFillRectF old_RenderFillRectF
+#endif
+#define MENU_KEY "Start"
+#elif defined(__SWITCH__)
+#define MENU_KEY "+"
+#else
+#define MENU_KEY "F12"
+#endif
 #endif
