@@ -111,7 +111,7 @@ static void config_path(char *out, int max) {
     snprintf(out, max, "%s/c64decomp/einstellungen.txt", dir);
 }
 static struct { const char *name; int *v, lo, hi; } numbers[] = {
-    {"vollbild", &set.fullscreen, 0, 1}, {"seitenverhaeltnis", &set.aspect, 0, ASPECT_N - 1}, {"ganzzahlig", &set.integer, 0, 1},
+    {"vollbild", &set.fullscreen, 0, 1}, {"vsync", &set.vsync, 0, 1}, {"seitenverhaeltnis", &set.aspect, 0, ASPECT_N - 1}, {"ganzzahlig", &set.integer, 0, 1},
     {"lautstaerke", &set.volume, 0, 100}, {"hd", &set.scale, -1, 8}, {"glaetten", &set.smooth, -1, 16}, {"verlauf", &set.blend, -1, 1}, {"zeilen", &set.crt, -1, 1},
     {"palette", &set.palette, -1, 15}, {"vorspulen", &set.warp, 0, 1}, {"dauerfeuer", &set.autofire, 0, 3}, {"platz", &set.slot, 1, SLOTS},
     {"startmenue", &set.start, 0, 1}, {"leistungsanzeige", &set.perf, -1, 2}, {"aufzeichnen", &set.record, -1, 1}, {"weiterlernen", &set.learn, 0, 1}};
@@ -138,7 +138,7 @@ static void game_defaults(void) {
 }
 void settings_load(void) {
     char path[512], line[300], a[40], guid[40];
-    set = (Settings){.volume = 100, .slot = 1, .start = 1, .perf = -1, .record = -1, .learn = 1, .warp = auto_warp, .scale = -1, .smooth = -1, .crt = -1, .blend = -1, .palette = -1};
+    set = (Settings){.volume = 100, .vsync = 1, .slot = 1, .start = 1, .perf = -1, .record = -1, .learn = 1, .warp = auto_warp, .scale = -1, .smooth = -1, .crt = -1, .blend = -1, .palette = -1};
     keys_default();
     keys2_default();
     n_others = 0;

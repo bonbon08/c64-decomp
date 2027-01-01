@@ -18,44 +18,10 @@ extern const char *demo_state, *demo_input, *auto_name, *ui_script;
 extern int start_menu, keep_learning;
 extern char **self_args;
 
-static SDL_AudioDeviceID dev;
-static void audio_open(void) {
-    SDL_AudioSpec want = {.freq = RATE, .format = AUDIO_S16SYS, .channels = 1, .samples = 512};
-#ifdef HANDHELD
-    want.callback = old_callback();
-#endif
-    if (dev) SDL_CloseAudioDevice(dev);
-    dev = SDL_OpenAudioDevice(*set.audio ? set.audio : 0, 0, &want, 0, 0);
-    if (!dev && *set.audio) {                 /* gespeichertes Geraet nicht da: Standardgeraet nehmen */
-        fprintf(stderr, "Ton: %s nicht verfuegbar, nehme das Standardgeraet\n", set.audio);
-        dev = SDL_OpenAudioDevice(0, 0, &want, 0, 0);
-    }
-    audio_ok = dev != 0;
-    if (!dev) fprintf(stderr, "Ton: %s\n", SDL_GetError()); else SDL_PauseAudioDevice(dev, 0);
-}
-static void audio_frame(int mute) {
-    static i16 buf[8192];
-    int n = audio_take(buf, 8192);
-    if (!dev || mute) return;
-    int queued = SDL_GetQueuedAudioSize(dev) / 2;
-    if (queued > RATE / 6) return;            /* Rueckstand begrenzen, sonst hinkt der Ton nach */
-    if (!queued) { static const i16 gap[RATE / 20]; SDL_QueueAudio(dev, gap, sizeof gap); }
-    int gain = set.volume * set.volume * 256 / 10000 / (starting ? 3 : 1);
-    for (int i = 0; i < n; i++) buf[i] = buf[i] * gain >> 8;
-    SDL_QueueAudio(dev, buf, n * 2);
-}
-static void audio_tone(void) {
-    if (!dev) return;
-    static i16 t[RATE / 3];
-    int n = RATE / 3;
-    for (int i = 0; i < n; i++) {
-        float fade = i < 500 ? i / 500.0f : i > n - 2000 ? (n - i) / 2000.0f : 1;
-        t[i] = sinf(i * 6.2831853f * 440 / RATE) * 9000 * fade * set.volume * set.volume / 10000;
-    }
-    SDL_ClearQueuedAudio(dev);
-    SDL_QueueAudio(dev, t, sizeof t);
-}
-static void audio_drop(void) { static i16 skip[8192]; audio_take(skip, 8192); }
+#define PACE_RATE RATE
+#define PACE_CH 1
+#define PACE_TAKE 8192
+#include "pace.h"
 
 static SDL_FRect picture(SDL_Renderer *r) {
     static const float ratio[ASPECT_N] = {FB_W * 0.9365f / FB_H, FB_W / (float)FB_H, 4 / 3.0f, 16 / 9.0f, 0};     /* PAL-Bildpunkte sind etwas schmaler als hoch */
@@ -107,7 +73,7 @@ static int state_action(int save, int slot) {
     else if (ok) snprintf(s, sizeof s, "Platz %d %s", slot, save ? "gespeichert" : "geladen");
     else snprintf(s, sizeof s, save ? "Platz %d: Speichern ging nicht" : state_exists(slot) ? "Platz %d passt nicht zu dieser Version" : "Platz %d ist leer", slot);
     tell(s, 100);
-    if (!save && ok && dev) SDL_ClearQueuedAudio(dev);
+    if (!save && ok) audio_stop();
     return ok;
 }
 
@@ -262,7 +228,7 @@ int window_main(const char *title) {
     int wide = 1080, high = 816;
     platform_window(&wide, &high);
     SDL_Window *w = SDL_CreateWindow(head, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, wide, high, SDL_WINDOW_RESIZABLE);
-    SDL_Renderer *r = w ? SDL_CreateRenderer(w, -1, 0) : 0;
+    SDL_Renderer *r = w ? SDL_CreateRenderer(w, -1, set.vsync && !ui_script ? SDL_RENDERER_PRESENTVSYNC : 0) : 0;
     if (!r) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     ui_init(r);
 #ifdef HANDHELD
@@ -277,7 +243,7 @@ int window_main(const char *title) {
     audio_open();
     SDL_Texture *t = 0;
     int tw = 0, th = 0, t_hd = 0, shown = 0, was = net_state, late = 0, last_warp = auto_warp;
-    u64 freq = SDL_GetPerformanceFrequency(), due = SDL_GetPerformanceCounter(), drawn = 0;
+    u64 freq = SDL_GetPerformanceFrequency(), drawn = 0;
     unsaved = 1;
     if (start_menu && set.start && !replay) { if (demo_input) script_load(demo_input); menu_start(); demo_begin(); }
     int run = 1, loops = 0, reload = 0, skip = 0, dropped = 0;          /* dropped: nicht gezeichnete Bilder in Folge */
@@ -296,8 +262,8 @@ int window_main(const char *title) {
         case DO_PLAY: \
             input_release(); unsaved = 1; played = 0; menu_open = starting = shown = 0; \
             auto_name = menu_variant() ? menu_variant() : first_name; \
-            boot(0); profile_reset(); if (dev) SDL_ClearQueuedAudio(dev); break; \
-        case DO_TITLE: input_release(); keep_state(); rec_stop(); play_stop(); net_leave(); was = NET_OFF; menu_start(); demo_begin(); if (dev) SDL_ClearQueuedAudio(dev); break; \
+            boot(0); profile_reset(); audio_stop(); break; \
+        case DO_TITLE: input_release(); keep_state(); rec_stop(); play_stop(); net_leave(); was = NET_OFF; menu_start(); demo_begin(); audio_stop(); break; \
         case DO_NET: auto_name = menu_variant() ? menu_variant() : first_name; last_warp = auto_warp; net_start((NetRules){.mouse = set.mouse, .port = set.port, .warp = auto_warp}); break; \
         case DO_REPLAY: { \
             input_release(); \
@@ -305,13 +271,13 @@ int window_main(const char *title) {
             if (e_) { demo_begin(); menu_note(e_); break; } \
             menu_open = starting = 0; shown = 1000; \
             tell("Wiedergabe · " MENU_KEY ": Menü", 150); \
-            if (dev) SDL_ClearQueuedAudio(dev); break; } \
+            audio_stop(); break; } \
         case DO_QUIT: run = 0; break; \
         case DO_RELOAD: run = 0; reload = 1; break; \
         case DO_AUDIO: audio_open(); audio_tone(); break; \
         case DO_TONE: audio_tone(); break; \
         case DO_WINDOW: apply_window(w); break; \
-        case DO_MENU: input_release(); menu_show(); if (dev) SDL_ClearQueuedAudio(dev); break; \
+        case DO_MENU: input_release(); menu_show(); audio_stop(); break; \
         case DO_SAVE: case DO_LOAD: case DO_CONTINUE: \
             if (net_state == NET_PLAYING) { tell("Speicherstände gehen im Netzwerkspiel nicht", 100); break; } \
             if (play_on()) { tell("Speicherstände gehen bei der Wiedergabe nicht", 100); break; } \
@@ -361,7 +327,7 @@ int window_main(const char *title) {
             net_search_end();
             menu_open = starting = shown = 0;
             input_release();
-            if (dev) SDL_ClearQueuedAudio(dev);
+            audio_stop();
             snprintf(s, sizeof s, "Netzwerkspiel: du bist Spieler %d von %d · " MENU_KEY ": Menü", net_seat + 1, net_players());
             tell(s, 250);
         }
@@ -395,8 +361,8 @@ int window_main(const char *title) {
         if (moved) { learn_tick(); pack_collect(); }
         u64 now = SDL_GetPerformanceCounter();
         if (fast && !ui_file) {               /* vorspulen: nur ab und zu zeichnen */
-            audio_drop();
-            due = now;
+            audio_stop(); audio_drop();
+            pace.due = now;
             if (now - drawn < freq / 30) { perf_lap(PERF_GAME); perf_loop(m.frame, 0, n_interp); continue; }
         } else audio_frame(menu_open && !starting && net_state != NET_PLAYING);
         if (moved) shown++;
@@ -442,13 +408,10 @@ int window_main(const char *title) {
         perf_lap(PERF_OUTPUT);
         perf_loop(m.frame, seen, n_interp);
         if (hurry) { if (net_state != NET_OFF || menu_open) SDL_Delay(1); continue; }
-        due += freq * FRAME_CYCLES / CLOCK;
-        now = SDL_GetPerformanceCounter();
+        pace_look(w, r, (double)CLOCK / FRAME_CYCLES, set.vsync);
         /* Rechner zu langsam: Bilder auslassen statt das Spiel zu bremsen, hoechstens drei hintereinander */
-        skip = now > due + freq / 50 && dropped < 3 && t && !menu_open && net_state == NET_OFF;
+        skip = pace_wait((double)CLOCK / FRAME_CYCLES, seen, net_state == NET_OFF) > 0.02 && dropped < 3 && t && !menu_open && net_state == NET_OFF;
         dropped = skip ? dropped + 1 : 0;
-        if (now > due + freq / 5) due = now;   /* zu weit zurueck: nicht nachholen */
-        while ((now = SDL_GetPerformanceCounter()) < due) SDL_Delay((due - now) * 1000 / freq > 1 ? (due - now) * 1000 / freq - 1 : 0);
     }
     keep_state();
     if (play_on()) starting = 1;
