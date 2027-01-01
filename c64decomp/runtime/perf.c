@@ -27,6 +27,8 @@ void perf_loop(u32 frame, int shown, u64 interpreted) {
     busy = 0;
     if (t - begun < f / 2) return;
     double s = (double)(t - begun) / f, ms = 1000.0 / f, one = frames ? frames : 1, pic = drawn ? drawn : 1;
+    /* Der Bildwechsel wartet auf den Bildschirm und, wenn der nicht mitkommt, auf den Grafikchip. Laeuft alles in vollem Tempo, ist es nur der Bildschirm und keine Last */
+    if (drawn < frames * .94 || frames / s < rec_rate * .94) spent[PERF_OUTPUT] += spent[PERF_SHOW];
     double all = spent[PERF_GAME] + spent[PERF_PICTURE] + spent[PERF_OUTPUT];
     snprintf(line[0], sizeof *line, "%.1f FPS · Tempo %.0f %%", drawn / s, frames / s / rec_rate * 100);
     snprintf(line[1], sizeof *line, "Spiel %.1f · Bild %.1f · Ausgabe %.1f ms", spent[PERF_GAME] * ms / one, spent[PERF_PICTURE] * ms / pic, spent[PERF_OUTPUT] * ms / pic);

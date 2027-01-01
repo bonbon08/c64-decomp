@@ -402,7 +402,13 @@ int window_main(const char *title) {
 #endif
             );
         if (hurry) ui_replay(r, loops);        /* Bildschirmfotos vor dem Umschalten */
+#ifndef HANDHELD
+        perf_lap(PERF_OUTPUT);
         SDL_RenderPresent(r);
+        perf_lap(PERF_SHOW);
+#else
+        SDL_RenderPresent(r);
+#endif
         drawn = now;
         }
         perf_lap(PERF_OUTPUT);

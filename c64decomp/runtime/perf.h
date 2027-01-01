@@ -2,7 +2,7 @@
 #ifndef PERF_H
 #define PERF_H
 #include "ui.h"
-enum { PERF_GAME, PERF_PICTURE, PERF_OUTPUT, PERF_WAIT, PERF_N };
+enum { PERF_GAME, PERF_PICTURE, PERF_OUTPUT, PERF_SHOW, PERF_WAIT, PERF_N };
 extern int perf;                             /* gueltige Stufe, --fps */
 void perf_lap(int what);                     /* die Zeit seit dem letzten Aufruf ging an ... */
 void perf_loop(u32 frames, int drawn, u64 interpreted);     /* einmal je Schleife: Bildnummer des Spiels, gezeichnet?, Befehle des Interpreters bisher */
